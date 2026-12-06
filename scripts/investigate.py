@@ -30,8 +30,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from src import barentswatch, cases as case_store, copernicus, radar
 
 LOOK_DAYS = 3            # investigate cases that started this recently
-WINDOW_H = 24            # radar images up to this long into a silence
+WINDOW_H = 48            # radar images up to this long into a silence (along the projected route)
 MAX_IMAGES_PER_RUN = 6   # keeps processing-unit use small
+MAX_SEARCH_KM = 30       # beyond this the projection is a guess: any boat could match (backtest lesson)
 MATCH_KM = 1.5           # echo this close to an AIS ship = that ship
 MIN_ECHO_M = 60          # ship-sized
 MIN_PEAK_DB = -15
@@ -138,6 +139,40 @@ def check(case: dict, t: datetime, now: datetime, cop_token: str, bw_token: str)
     return result
 
 
+def investigate_case(case: dict, now: datetime, cop_token: str, bw_token: str, budget: int) -> int:
+    """Radar-check one case; returns how many images were used."""
+    start = parse(case['since'])
+    end = min(case_store.silence_end(case, now), start + timedelta(hours=WINDOW_H))
+    # search along the whole projected route, then keep images that cover the expected spot
+    route = [expected_position(case, start + (end - start) * k / 8)[:2] for k in range(9)]
+    lats, lons = [p[0] for p in route], [p[1] for p in route]
+    area = [min(lons) - 0.3, min(lats) - 0.15, max(lons) + 0.3, max(lats) + 0.15]
+    done = {r['time'] for r in case['radar']}
+    used = 0
+    for p in copernicus.find_passes(cop_token, area, iso(start), iso(end)):
+        t = parse(p['time'])
+        if iso(t) in done or used >= budget:
+            continue
+        lat, lon, radius = expected_position(case, t)
+        x0, y0, x1, y1 = p['bbox']
+        if not (x0 <= lon <= x1 and y0 <= lat <= y1):
+            continue
+        if radius > MAX_SEARCH_KM or not radar.on_water(lat, lon):
+            continue                      # too uncertain, or the projection ran onto land
+        used += 1
+        try:
+            result = check(case, t, now, cop_token, bw_token)
+        except Exception as exc:  # one bad image shouldn't stop the rest
+            log.warning("  %s: check failed: %s", p['time'], exc)
+            continue
+        case['radar'].append(result)
+        done.add(result['time'])
+        log.info("  %s -> %s%s", result['time'], result['verdict'],
+                 f" ({result['echo']['length_m']} m echo, {result['echo']['km_from_expected']} km from expected)"
+                 if result['echo'] else '')
+    return used
+
+
 def main() -> int:
     now = datetime.now(timezone.utc)
     cases = case_store.load()
@@ -145,29 +180,11 @@ def main() -> int:
     if not todo:
         log.info("No cases to investigate.")
         return 0
-
     cop_token, bw_token = copernicus.get_token(), barentswatch.get_token()
     budget = MAX_IMAGES_PER_RUN
     for case in todo:
-        start = parse(case['since'])
-        end = min(case_store.silence_end(case, now), start + timedelta(hours=WINDOW_H))
-        done = {r['time'] for r in case['radar']}
-        passes = [p for p in copernicus.find_passes(cop_token, case['last']['lat'], case['last']['lon'], iso(start), iso(end))
-                  if iso(parse(p)) not in done]
-        log.info("%s (%s): silent since %s, %d new radar images", case['name'], case['status'], case['since'], len(passes))
-        for p in passes:
-            if budget == 0:
-                break
-            budget -= 1
-            try:
-                result = check(case, parse(p), now, cop_token, bw_token)
-            except Exception as exc:  # one bad image shouldn't stop the rest
-                log.warning("  %s: check failed: %s", p, exc)
-                continue
-            case['radar'].append(result)
-            log.info("  %s -> %s%s", result['time'], result['verdict'],
-                     f" ({result['echo']['length_m']} m echo, {result['echo']['km_from_expected']} km from expected)"
-                     if result['echo'] else '')
+        log.info("%s (%s): silent since %s", case['name'], case['status'], case['since'])
+        budget -= investigate_case(case, now, cop_token, bw_token, budget)
     case_store.save(cases)
     return 0
 

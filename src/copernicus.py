@@ -31,15 +31,15 @@ def get_token() -> str:
     return resp.json()['access_token']
 
 
-def find_passes(token: str, lat: float, lon: float, start_iso: str, end_iso: str) -> list:
-    """Start times of Sentinel-1 images covering (lat, lon) in a time window, oldest first."""
-    d = 0.01
+def find_passes(token: str, bbox: list, start_iso: str, end_iso: str) -> list:
+    """Sentinel-1 images intersecting bbox in a time window: [{'time', 'bbox'}], oldest first."""
     resp = requests.post(f'{API}/catalog/1.0.0/search', timeout=60,
                          headers={'Authorization': f'Bearer {token}'},
-                         json={'bbox': [lon - d, lat - d, lon + d, lat + d], 'limit': 50,
-                               'datetime': f'{start_iso}/{end_iso}', 'collections': ['sentinel-1-grd']})
+                         json={'bbox': bbox, 'limit': 100, 'datetime': f'{start_iso}/{end_iso}',
+                               'collections': ['sentinel-1-grd']})
     resp.raise_for_status()
-    return sorted({f['properties']['datetime'] for f in resp.json().get('features', [])})
+    found = {f['properties']['datetime']: f['bbox'] for f in resp.json().get('features', [])}
+    return [{'time': t, 'bbox': b} for t, b in sorted(found.items())]
 
 
 def box_size_px(bbox: list, res_m: float) -> tuple:

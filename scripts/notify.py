@@ -54,7 +54,9 @@ def opened_text(c: dict) -> tuple:
     last = c['last']
     body = '\n'.join([
         f"**{c['name']}** ({c.get('ship_type') or 'ship'}, {c['country']} flag) stopped transmitting AIS at "
-        f"**{when(c['since'])}**, while Norwegian coast stations should still have heard it.",
+        f"**{when(c['since'])}** while still in range of Norwegian coast stations"
+        + (f": {c['heard_nearby']['ships']} other ships right there were heard in the following hour "
+           f"({', '.join(map(str, c['heard_nearby']['positions']))} positions each)." if c.get('heard_nearby') else '.'),
         '',
         f"- Last position: {place(last['lat'], last['lon'])}, {last.get('speed')} kn, course {last.get('course')}°",
         f"- Destination (as broadcast): {c.get('destination') or 'none'}",
@@ -71,6 +73,11 @@ def opened_text(c: dict) -> tuple:
 def radar_text(c: dict, r: dict) -> str:
     t = when(r['time'])
     others = r.get('other_ships_with_ais', 0)
+    if r['verdict'] == 'found' and r['echo']['km_from_expected'] > 5:
+        e = r['echo']
+        return (f"🛰️ Radar {t}: an unidentified ~{e['length_m']} m echo with no AIS {e['km_from_expected']} km from the "
+                f"projected position ({place(e['lat'], e['lon'])}). Wide search ({r['radius_km']:.0f} km), so this could "
+                f"be another ship; weak evidence on its own.")
     if r['verdict'] == 'found':
         e = r['echo']
         return (f"🛰️ **Radar {t}: something is there.** A ~{e['length_m']} m echo with no AIS, "
@@ -89,7 +96,8 @@ def closed_text(c: dict) -> str:
                  - datetime.fromisoformat(c['since'].replace('Z', '+00:00'))).total_seconds() / 3600
         return (f"📡 Back on AIS at {when(c['back']['time'])} after **{hours:.1f} h** of silence, "
                 f"{c['moved_km']} km from where it went quiet ({place(c['back']['lat'], c['back']['lon'])}).")
-    return f"No AIS from {c['name']} for {case_store.LOST_AFTER_DAYS} days. Closing; it may have left the area dark."
+    return (f"Not heard again by Norwegian stations for {case_store.LOST_AFTER_DAYS} days. Closing: it may have "
+            f"stayed dark or left the area; what happened after it left coverage isn't known.")
 
 
 def main() -> int:

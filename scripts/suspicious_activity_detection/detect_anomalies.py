@@ -44,6 +44,14 @@ COAST = {'terra', 'offshore'}          # BarentsWatch streams from coast/offshor
 CELL_LAT, CELL_LON = 0.05, 0.1
 LOOKAHEAD_HOURS = 1                    # "would it still have been heard an hour later?"
 
+# Confirmation (added after the 14-day backtest): the coverage map above says where ships
+# have *ever* been heard, which is too generous at the edges. So every silence must also
+# pass this: around where the ship should have been 0.5-1.5 h after it went quiet, were
+# other ships heard regularly by Norwegian stations at that same time?
+NEARBY_BOX_DEG = 0.12                  # half-size of the box (~13 km north-south)
+NEARBY_MIN_FIXES = 10                  # 'heard regularly' = at least this many positions in that hour
+NEARBY_MIN_SHIPS = 2
+
 
 def parse_time(s: str) -> datetime:
     return datetime.fromisoformat(s.replace('Z', '+00:00'))
@@ -84,6 +92,43 @@ def went_quiet_inside_coverage(p: dict, coverage: set) -> bool:
     ahead = dead_reckon(p['latitude'], p['longitude'], p.get('speedOverGround'),
                         p.get('courseOverGround'), LOOKAHEAD_HOURS)
     return cell(*ahead) in coverage
+
+
+def heard_nearby(token: str, mmsi: str, details: dict) -> dict:
+    """Other ships heard regularly near the silent ship's expected position in the hour after it went quiet."""
+    t0 = parse_time(details['gap_start'])
+    last = details['last_position']
+    lat, lon = dead_reckon(last['lat'], last['lon'], details.get('last_speed_kn'), details.get('last_course'), 1.0)
+    dlat = NEARBY_BOX_DEG
+    dlon = dlat / max(math.cos(math.radians(lat)), 0.1)
+    box = (lat - dlat, lat + dlat, lon - dlon, lon + dlon)
+    a, b = t0 + timedelta(minutes=30), t0 + timedelta(minutes=90)
+    ring = [[box[2], box[0]], [box[3], box[0]], [box[3], box[1]], [box[2], box[1]], [box[2], box[0]]]
+    others = [m for m in barentswatch.fetch_mmsi_in_area(token, ring, iso(a), iso(b)) if str(m) != str(mmsi)][:15]
+
+    def fixes(m):
+        return sum(1 for p in barentswatch.fetch_track(token, m, iso(a), iso(b))
+                   if p.get('stream') in COAST and box[0] <= p['latitude'] <= box[1] and box[2] <= p['longitude'] <= box[3])
+    with ThreadPoolExecutor(6) as pool:
+        counts = sorted(pool.map(fixes, others), reverse=True)
+    regular = [c for c in counts if c >= NEARBY_MIN_FIXES]
+    return {'ships': len(regular), 'positions': regular[:5], 'from': iso(a), 'to': iso(b)}
+
+
+def confirm(token: str, events: list) -> list:
+    """Keep only silences where other ships around were still being heard (see NEARBY_*)."""
+    kept = []
+    for e in events:
+        try:
+            e['details']['heard_nearby'] = heard_nearby(token, e['mmsi'], e['details'])
+        except Exception as exc:  # can't confirm -> don't claim
+            print(f"  could not check coverage for {e['vessel_name']}: {exc}")
+            continue
+        if e['details']['heard_nearby']['ships'] >= NEARBY_MIN_SHIPS:
+            kept.append(e)
+        else:
+            print(f"  {e['vessel_name']}: silence not confirmed (no other ships heard regularly there), skipped")
+    return kept
 
 
 def find_silences(ship: dict, track: list, coverage: set, now: datetime) -> list:
@@ -203,6 +248,7 @@ def main() -> int:
     coverage = build_coverage(latest, tracks)
     anomalies = [e for ship, track in zip(ships, tracks)
                  for e in find_silences(ship, track, coverage, now)]
+    anomalies = confirm(token, anomalies)
     anomalies.sort(key=lambda a: a['detected_at'], reverse=True)
 
     severity = {'critical': 0, 'high': 0, 'medium': 0, 'low': 0}

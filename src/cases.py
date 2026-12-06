@@ -43,6 +43,7 @@ def update_from_events(cases: list, ships: list, events: list, now: datetime) ->
                 'since': d['gap_start'],
                 'last': {**d['last_position'], 'speed': d.get('last_speed_kn'), 'course': d.get('last_course')},
                 'near': infrastructure.nearest(d['last_position']['lat'], d['last_position']['lon']),
+                'heard_nearby': d.get('heard_nearby'),   # other ships heard there meanwhile = coverage was real
                 'status': 'dark', 'back': None, 'moved_km': None,
                 'radar': [], 'issue': None, 'notified': {'opened': False, 'radar': 0, 'closed': False},
             }

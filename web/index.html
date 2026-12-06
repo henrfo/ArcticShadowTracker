@@ -126,8 +126,8 @@ function arrow(color, course, moving) {
   return L.divIcon({ className: 'ship', iconSize: [18, 18], iconAnchor: [9, 9],
     html: `<svg width="18" height="18" viewBox="-9 -9 18 18" style="transform:rotate(${moving ? Number(course) || 0 : 0}deg)">${shape}</svg>` });
 }
-const tag = (latlng, text, color) => L.marker(latlng, { interactive: false, icon: L.divIcon({ className: '', iconSize: [0, 0],
-  html: `<div class="tag" style="transform:translate(12px,-8px);color:${color || ''}">${esc(text)}</div>` }) });
+const tag = (latlng, text, color, dy = -8) => L.marker(latlng, { interactive: false, icon: L.divIcon({ className: '', iconSize: [0, 0],
+  html: `<div class="tag" style="transform:translate(12px,${dy}px);color:${color || ''}">${esc(text)}</div>` }) });
 
 function activate(row, show) {
   active?.classList.remove('active');
@@ -156,36 +156,51 @@ function showCase(c) {
     if (r.echo) {
       const e = [r.echo.lat, r.echo.lon]; pts.push(e);
       L.circleMarker(e, { radius: 7, color: css('alert'), weight: 3, fill: false }).addTo(evidence);
-      tag(e, `~${r.echo.length_m} m echo, no AIS`, css('alert')).addTo(evidence);
+      tag(e, `~${r.echo.length_m} m echo, no AIS`, css('alert'), 6).addTo(evidence);
     }
   });
   map.fitBounds(L.latLngBounds(pts).pad(0.4), { maxZoom: 10 });
 }
 
 // ---------- list ----------
+function strength(c) {   // what we can actually show, not a guess
+  const radarHit = c.radar.some(x => x.verdict === 'found' && x.echo.km_from_expected <= 5);
+  return (c.heard_nearby?.ships >= 3 || radarHit) ? 'strong' : 'moderate';
+}
+
 function caseRow(c) {
   const r = el('div', 'row');
   const head = el('div', 'head');
   const dot = el('span', 'dot'); dot.style.background = css(c.watch);
-  const status = c.status === 'dark' ? ['dark', `dark ${ago(c.since).replace(' ago', '')}`]
-               : c.status === 'back' ? ['back', `back after ${hours(c.since, c.back.time)} h`] : ['lost', 'not heard again'];
+  const status = c.status === 'back' ? ['back', `back after ${hours(c.since, c.back.time)} h`]
+               : ['dark', c.status === 'lost' ? 'not heard again' : 'silent'];
   head.append(dot, el('span', 'name', c.name), el('span', 'pill ' + status[0], status[1]));
   r.appendChild(head);
   const who = [LABEL[c.watch], c.ship_type && c.ship_type.split(',')[0].toLowerCase(), `${c.country} flag`].filter(Boolean).join(' ');
   r.appendChild(el('div', 'line', `${who}${c.watch === 'sanctioned' ? ', ' + sanctionedBy(c.sanction_sources) : ''}`));
-  r.appendChild(el('div', 'line', `AIS off from ${when(c.since)}` + (c.back ? `, moved ${c.moved_km} km before reappearing` : '')));
-  if (c.near && c.near.km <= 50) r.appendChild(el('div', 'line', `went silent ${c.near.km} km from ${c.near.kind} ${c.near.name}`));
-  if (!c.radar.length) r.appendChild(el('div', 'radar', '🛰 waiting for a radar image taken during the silence'));
+  r.appendChild(el('div', 'line', `AIS stopped ${when(c.since)} while still in range of Norwegian coast stations` +
+    (c.back ? `; back ${when(c.back.time)}, ${c.moved_km} km further on` : '; not heard since')));
+  const h = c.heard_nearby;
+  if (h) r.appendChild(el('div', 'line', `${h.ships} other ship${h.ships === 1 ? ' was' : 's were'} heard right there in the next hour ` +
+                                         `(${h.positions.join(', ')} positions each), so coverage was fine`));
+  if (c.near && c.near.km <= 50) r.appendChild(el('div', 'line', `${c.near.km} km from ${c.near.kind} ${c.near.name}`));
+  if (!c.radar.length) r.appendChild(el('div', 'radar', c.backtest ? '🛰 no radar image of that spot during the silence'
+                                                                   : '🛰 waiting for a radar image taken during the silence'));
   c.radar.forEach(x => {
     const line = el('div', 'radar ' + x.verdict);
-    if (x.verdict === 'found') {
-      line.append(`🛰 Radar ${when(x.time)}: `); line.appendChild(el('b', null, 'something is there'));
-      line.append(` (~${x.echo.length_m} m echo, ${x.echo.km_from_expected} km from expected, no AIS)`);
+    if (x.verdict === 'found' && x.echo.km_from_expected <= 5) {
+      line.append(`🛰 Radar ${when(x.time)}: `); line.appendChild(el('b', null, 'a ship is there without AIS'));
+      line.append(` (~${x.echo.length_m} m echo, ${x.echo.km_from_expected} km from where it should be)`);
+    } else if (x.verdict === 'found') {
+      line.classList.remove('found');
+      line.textContent = `🛰 Radar ${when(x.time)}: an unidentified ~${x.echo.length_m} m echo ${x.echo.km_from_expected} km from ` +
+                         `the projected position (wide search, ${Math.round(x.radius_km)} km; could be another ship)`;
     } else line.textContent = x.verdict === 'not_found'
-      ? `🛰 Radar ${when(x.time)}: nothing ship-sized within ${Math.round(x.radius_km)} km of expected position`
-      : `🛰 Radar ${when(x.time)}: image doesn't cover the expected position`;
+      ? `🛰 Radar ${when(x.time)}: nothing ship-sized within ${Math.round(x.radius_km)} km of where it should be`
+      : `🛰 Radar ${when(x.time)}: image doesn't cover where it should be`;
     r.appendChild(line);
   });
+  r.appendChild(el('div', 'line', `Evidence: ${strength(c)}${c.backtest ? ' · found by backtest' : ''}`));
   r.onclick = () => activate(r, () => showCase(c));
   return r;
 }
