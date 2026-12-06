@@ -58,6 +58,8 @@ def opened_text(c: dict) -> tuple:
         '',
         f"- Last position: {place(last['lat'], last['lon'])}, {last.get('speed')} kn, course {last.get('course')}°",
         f"- Destination (as broadcast): {c.get('destination') or 'none'}",
+        *([f"- Nearest infrastructure: {c['near']['kind']} **{c['near']['name']}**, {c['near']['km']} km away"]
+          if c.get('near') and c['near']['km'] <= 50 else []),
         f"- IMO {c.get('imo') or '?'} · MMSI {c['mmsi']}" + (f" · sanctioned/listed by: {sources(c['sanction_sources'])}" if c.get('sanction_sources') else ''),
         '',
         "Satellite radar images taken during the silence will be checked automatically and reported here.",

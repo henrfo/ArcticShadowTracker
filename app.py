@@ -27,6 +27,11 @@ def data(name):
                     headers={'Cache-Control': 'no-store'})
 
 
+@app.route('/layers.json')
+def layers():
+    return send_file(PAGE.parent / 'layers.json', mimetype='application/json')
+
+
 @app.route('/health')
 def health():
     return {'status': 'ok'}

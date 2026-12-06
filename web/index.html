@@ -18,8 +18,13 @@
   .status { width:11px; height:11px; border-radius:50%; background:var(--muted); }
   .sub { color:var(--muted); margin-top:4px; }
   nav a { color:var(--muted); cursor:pointer; } nav a:hover { color:var(--fg); }
-  main { display:grid; grid-template-columns:440px 1fr; height:calc(100vh - 98px); border-top:1px solid var(--line); }
-  #list { overflow-y:auto; padding:0 24px 40px 36px; }
+  main { display:grid; grid-template-columns:var(--side, 440px) 6px 1fr; height:calc(100vh - 98px); border-top:1px solid var(--line); }
+  main.collapsed { grid-template-columns:0 6px 1fr; } main.collapsed #list { visibility:hidden; padding:0; }
+  #list { overflow-y:auto; padding:0 24px 40px 36px; min-width:0; }
+  #handle { cursor:col-resize; background:var(--line); position:relative; }
+  #handle:hover, #handle.drag { background:#555; }
+  #toggle { position:absolute; top:10px; left:6px; z-index:1100; width:22px; height:36px; border:1px solid var(--line);
+            border-radius:0 4px 4px 0; background:var(--panel); color:var(--fg); cursor:pointer; padding:0; font-size:14px; }
   #map { height:100%; background:var(--panel); }
   h2 { font-size:12px; font-weight:600; letter-spacing:.12em; text-transform:uppercase; color:var(--muted);
        margin:24px 0 0; padding-bottom:8px; border-bottom:1px solid var(--line); }
@@ -44,7 +49,7 @@
   dialog button { background:none; border:1px solid var(--line); color:var(--fg); padding:6px 14px; border-radius:4px; cursor:pointer; float:right; }
   @media (max-width: 800px) {
     header { padding:16px 18px; } main { grid-template-columns:1fr; height:auto; }
-    #map { height:55vh; order:-1; } #list { padding:0 18px 40px; }
+    #map { height:55vh; order:-1; } #list { padding:0 18px 40px; } #handle { display:none; }
   }
 </style>
 </head>
@@ -56,8 +61,9 @@
   </div>
   <nav><a id="about-link">About</a></nav>
 </header>
-<main>
+<main id="main">
   <div id="list"></div>
+  <div id="handle" title="Drag to resize"><button id="toggle" title="Hide/show the list">‹</button></div>
   <div id="map"></div>
 </main>
 
@@ -105,10 +111,12 @@ function sanctionedBy(s) {
 }
 
 // ---------- map ----------
-const map = L.map('map', { zoomSnap: 0.5 });
+const map = L.map('map', { zoomSnap: 0.5, zoomControl: false });
+L.control.zoom({ position: 'bottomright' }).addTo(map);
 L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}',
             { attribution: 'Tiles © Esri · Radar © ESA Copernicus', maxZoom: 16 }).addTo(map);
 map.fitBounds([[58, 3], [72, 32]]);
+map.createPane('infra').style.zIndex = 350;              // under ships and evidence
 const shipsLayer = L.layerGroup().addTo(map);
 const evidence = L.layerGroup().addTo(map);      // what's shown for the selected case
 let active = null;
@@ -166,6 +174,7 @@ function caseRow(c) {
   const who = [LABEL[c.watch], c.ship_type && c.ship_type.split(',')[0].toLowerCase(), `${c.country} flag`].filter(Boolean).join(' ');
   r.appendChild(el('div', 'line', `${who}${c.watch === 'sanctioned' ? ', ' + sanctionedBy(c.sanction_sources) : ''}`));
   r.appendChild(el('div', 'line', `AIS off from ${when(c.since)}` + (c.back ? `, moved ${c.moved_km} km before reappearing` : '')));
+  if (c.near && c.near.km <= 50) r.appendChild(el('div', 'line', `went silent ${c.near.km} km from ${c.near.kind} ${c.near.name}`));
   if (!c.radar.length) r.appendChild(el('div', 'radar', '🛰 waiting for a radar image taken during the silence'));
   c.radar.forEach(x => {
     const line = el('div', 'radar ' + x.verdict);
@@ -222,8 +231,47 @@ function render(watch, cases) {
     L.circleMarker([c.last.lat, c.last.lon], { radius: 10, color: css('alert'), weight: 2, dashArray: '3 3', fill: false }).addTo(shipsLayer));
 }
 
+function drawLayers(d) {
+  if (!d) return;
+  const line = (color, extra) => ({ pane: 'infra', style: { color, weight: 1.3, opacity: .7, ...extra },
+    onEachFeature: (f, l) => l.bindTooltip(esc(f.properties.name || ''), { sticky: true }) });
+  const point = (color, r) => a => L.circleMarker([a.lat, a.lon], { pane: 'infra', radius: r, color, weight: 1, fillOpacity: .8 })
+    .bindTooltip(`${esc(a.name)} (${a.type.replace('_', ' ')})`);
+  const overlays = {
+    'Subsea cables': L.geoJSON(d.cables, line('#3fa7d6')),
+    'Pipelines (oil & gas)': L.geoJSON(d.pipelines, line('#b392f0', { weight: 1, opacity: .55 })),
+    'Territorial waters (12 nm)': L.geoJSON(d.territorial, line('#777', { dashArray: '4 4', fill: false })),
+    'EEZ / Svalbard zone': L.geoJSON(d.eez, line('#666', { dashArray: '8 6', fill: false })),
+    'Airports': L.layerGroup(d.airports.filter(a => a.type !== 'heliport').map(point('#9e9e9e', 3.5))),
+    'Heliports (incl. offshore)': L.layerGroup(d.airports.filter(a => a.type === 'heliport').map(point('#d0d0d0', 2.5))),
+  };
+  Object.values(overlays).forEach(l => l.addTo(map));
+  L.control.layers(null, overlays, { collapsed: true, position: 'topright' }).addTo(map);
+}
+
+// side panel: drag to resize, button to hide (remembered)
+(() => {
+  const main = $('main'), handle = $('handle');
+  const saved = localStorage.getItem('side');
+  if (saved) main.style.setProperty('--side', saved);
+  if (localStorage.getItem('sideHidden') === '1') main.classList.add('collapsed');
+  const sync = () => { $('toggle').textContent = main.classList.contains('collapsed') ? '›' : '‹'; map.invalidateSize(); };
+  $('toggle').onclick = e => { e.stopPropagation(); main.classList.toggle('collapsed');
+    localStorage.setItem('sideHidden', main.classList.contains('collapsed') ? '1' : '0'); sync(); };
+  handle.onmousedown = e => {
+    if (e.target.id === 'toggle') return;
+    e.preventDefault(); handle.classList.add('drag'); main.classList.remove('collapsed');
+    const move = ev => { const w = Math.min(Math.max(ev.clientX, 260), window.innerWidth * 0.7) + 'px';
+      main.style.setProperty('--side', w); localStorage.setItem('side', w); map.invalidateSize(); };
+    const up = () => { handle.classList.remove('drag'); removeEventListener('mousemove', move); removeEventListener('mouseup', up); sync(); };
+    addEventListener('mousemove', move); addEventListener('mouseup', up);
+  };
+  sync();
+})();
+
 const getJSON = url => fetch(url, { cache: 'no-store' }).then(r => r.ok ? r.json() : null).catch(() => null);
-Promise.all([getJSON('watch.json'), getJSON('cases.json')]).then(([watch, cases]) => {
+Promise.all([getJSON('watch.json'), getJSON('cases.json'), getJSON('layers.json')]).then(([watch, cases, layers]) => {
+  drawLayers(layers);
   if (!watch) throw new Error('no data');
   render(watch, cases?.cases || []);
 }).catch(() => { $('list').innerHTML = '<div class="empty">Could not load ship data.</div>'; });

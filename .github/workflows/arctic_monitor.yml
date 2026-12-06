@@ -56,10 +56,10 @@ jobs:
           git pull --rebase --autostash origin main
           git push
 
-      - name: Prepare the site (page + its two data files)
+      - name: Prepare the site (page, map layers, ship + case data)
         run: |
           rm -rf site && mkdir site
-          cp web/index.html site/index.html
+          cp web/index.html web/layers.json site/
           cp data/watch.json data/cases.json site/
 
       - name: Deploy to GitHub Pages

@@ -9,6 +9,8 @@ import json
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from src import infrastructure
+
 CASES_PATH = Path(__file__).parent.parent / 'data' / 'cases.json'
 LOST_AFTER_DAYS = 7
 
@@ -40,6 +42,7 @@ def update_from_events(cases: list, ships: list, events: list, now: datetime) ->
                 'sanction_sources': e.get('sanction_sources'),
                 'since': d['gap_start'],
                 'last': {**d['last_position'], 'speed': d.get('last_speed_kn'), 'course': d.get('last_course')},
+                'near': infrastructure.nearest(d['last_position']['lat'], d['last_position']['lon']),
                 'status': 'dark', 'back': None, 'moved_km': None,
                 'radar': [], 'issue': None, 'notified': {'opened': False, 'radar': 0, 'closed': False},
             }
