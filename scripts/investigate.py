@@ -173,11 +173,38 @@ def investigate_case(case: dict, now: datetime, cop_token: str, bw_token: str, b
     return used
 
 
+def check_infra(case: dict, now: datetime, cop_token: str, bw_token: str, budget: int) -> int:
+    """Was the ship really there, over the cable, when a satellite image was taken?"""
+    import verify_watched as V
+    done = {r['time'] for r in case.get('satellite_checks', [])}
+    t0, t1 = parse(case['since']), parse(case['end'])
+    lats, lons = [p[0] for p in case['track']], [p[1] for p in case['track']]
+    area = [min(lons) - 0.1, min(lats) - 0.05, max(lons) + 0.1, max(lats) + 0.05]
+    used = 0
+    for p in copernicus.find_passes(cop_token, area, iso(t0), iso(t1)):
+        if used >= budget or p['time'] in done:
+            continue
+        pos = V.ais_position(bw_token, case['mmsi'], parse(p['time']))
+        if pos is None:
+            continue
+        used += 1
+        r = V.check(cop_token, {'mmsi': case['mmsi'], 'name': case['name']}, parse(p['time']), *pos)
+        if r['verdict'] == 'confirmed' and 'image' not in r:        # keep the picture: it's the evidence
+            vh = copernicus.download_vh(cop_token, r['bbox'], r['time'])
+            r['image'] = radar.save_png(vh, f"infra-{case['mmsi']}-{r['time'].replace('-', '').replace(':', '')}.png")
+        case.setdefault('satellite_checks', []).append(r)
+        log.info("  %s over %s: satellite %s -> %s", case['name'], case['lines'], r['time'], r['verdict'])
+    return used
+
+
 def main() -> int:
     now = datetime.now(timezone.utc)
     cases = case_store.load()
-    todo = [c for c in cases if c['status'] in ('dark', 'back') and now - parse(c['since']) < timedelta(days=LOOK_DAYS)]
-    if not todo:
+    todo = [c for c in cases if c['status'] in ('dark', 'back') and c.get('kind', 'dark_coastal') != 'position_unconfirmed'
+            and now - parse(c['since']) < timedelta(days=LOOK_DAYS)]
+    infra = [c for c in cases if c.get('kind') == 'over_infrastructure' and now - parse(c['since']) < timedelta(days=LOOK_DAYS)]
+    todo_any = todo or infra
+    if not todo_any:
         log.info("No cases to investigate.")
         return 0
     cop_token, bw_token = copernicus.get_token(), barentswatch.get_token()
@@ -185,6 +212,8 @@ def main() -> int:
     for case in todo:
         log.info("%s (%s): silent since %s", case['name'], case['status'], case['since'])
         budget -= investigate_case(case, now, cop_token, bw_token, budget)
+    for case in infra:
+        budget -= check_infra(case, now, cop_token, bw_token, budget)
     case_store.save(cases)
     return 0
 

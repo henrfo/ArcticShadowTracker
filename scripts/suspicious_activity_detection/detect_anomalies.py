@@ -26,14 +26,16 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent.parent))
-from src import barentswatch, cases as case_store, zones
+from src import barentswatch, cases as case_store, infra_watch, zones
 from src.ais_ship_types import get_ship_type
 from src.mmsi_country_reference import MMSI_COUNTRY_MAP
-from src.watchlist import load_shadow_fleet, watch_label
+from src.watchlist import identity, load_shadow_fleet, watch_label
 
 OUT = Path(__file__).parent.parent.parent / 'data' / 'anomalies' / 'anomalies.json'
 WATCH_OUT = Path(__file__).parent.parent.parent / 'data' / 'watch.json'   # what the page reads
+SEEN = Path(__file__).parent.parent.parent / 'data' / 'seen.json'          # rolling 8 days: who was here (weekly report)
 TRACK_STEP_MIN = 10                    # thin tracks to one point per 10 min for the page
+SANCTIONED = {}                        # set in main(); used for identity facts in watch.json
 GAP_HOURS = 3
 WINDOW_HOURS = 48
 COAST = {'terra', 'offshore'}          # BarentsWatch streams from coast/offshore stations
@@ -298,8 +300,17 @@ def write_watch(ships: list, tracks: list, anomalies: list, now: datetime) -> No
             dark = {'now': a['anomaly_type'] == 'dark_now', 'hours': round(d['gap_duration_minutes'] / 60, 1),
                     'since': d['gap_start'], 'until': d['gap_end'], 'last': d['last_position'],
                     'reappeared': d['reappeared_position'], 'moved_km': d['moved_km']}
-        out.append({**ship, 'track': thin_track(track), 'dark': dark})
+        ident = identity(ship['mmsi'], ship['name'], ship.get('imo'), SANCTIONED, sorted(track, key=lambda p: p['msgtime']))
+        out.append({**ship, 'track': thin_track(track), 'dark': dark, 'identity': ident})
     WATCH_OUT.write_text(json.dumps({'updated': iso(now), 'ships': out}, separators=(',', ':')))
+    seen = json.loads(SEEN.read_text()) if SEEN.exists() else {}
+    for s in out:
+        r = seen.setdefault(s['mmsi'], {'first': s['last']['time']})
+        r.update(name=s['name'], watch=s['watch'], last=s['last']['time'], known_as=s['identity']['known_as'],
+                 flag=s['country'], ship_type=s['ship_type'])
+    cutoff = iso(now - timedelta(days=8))
+    SEEN.write_text(json.dumps({m: r for m, r in seen.items() if r['last'] >= cutoff}, indent=1, ensure_ascii=False))
+    return out
 
 
 def main() -> int:
@@ -307,6 +318,8 @@ def main() -> int:
     token = barentswatch.get_token()
     latest = barentswatch.fetch_latest(token)
     sanctioned = load_shadow_fleet()
+    global SANCTIONED
+    SANCTIONED = sanctioned
 
     ships = []
     for v in latest:
@@ -360,10 +373,16 @@ def main() -> int:
         'severity_breakdown': severity,
     }, indent=2))
 
-    write_watch(ships, tracks, anomalies, now)
+    watched = write_watch(ships, tracks, anomalies, now)
 
     cases = case_store.load()
     changed = case_store.update_from_events(cases, ships, anomalies, now)
+    infra = [e for ship, track in zip(ships, tracks) for e in infra_watch.find_events(ship, track)]
+    changed += case_store.update_from_infra(cases, infra)
+    changed += case_store.update_from_identity(cases, watched, now)
+    for e in infra:
+        print(f"  over infrastructure: {e['name']} {e['start'][5:16]} {e['minutes']} min "
+              f"{e['speed_min']}-{e['speed_max']} kn over {', '.join(e['lines'])}")
     case_store.save(cases)
     print(f"Cases: {len(cases)} total, {changed} changes this run")
 

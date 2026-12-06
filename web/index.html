@@ -40,6 +40,12 @@
   .radar.found { color:var(--fg); } .radar.found b { color:var(--alert); }
   .dest { color:var(--muted); font-size:12px; margin-left:auto; max-width:130px; text-align:right; overflow-wrap:anywhere; }
   .empty { color:var(--muted); font-size:14px; padding:14px 0; line-height:1.6; }
+  .week { display:grid; grid-template-columns:repeat(3, 1fr); gap:1px; background:var(--line); margin:20px 0 4px;
+          border:1px solid var(--line); border-radius:6px; overflow:hidden; }
+  .week div { background:var(--bg); padding:10px 12px; }
+  .week b { display:block; font-size:20px; font-weight:600; }
+  .week span { color:var(--muted); font-size:12px; }
+  .week .hot b { color:var(--alert); }
   .ship svg { display:block; filter:drop-shadow(0 0 2px #000); }
   .tag { color:var(--fg); font-size:11px; white-space:nowrap; text-shadow:0 0 3px #000, 0 0 3px #000; }
   .leaflet-tooltip { background:var(--panel); color:var(--fg); border:1px solid var(--line); }
@@ -83,6 +89,11 @@
         (between where the ship went silent and where it reappeared, or projected from its last speed and course).
         Other ships that were transmitting AIS are removed; a remaining ship-sized object near the expected
         spot is reported as "a ship is there without AIS".</li>
+    <li><b>Cables and pipelines:</b> ships cross them all the time. A watched ship moving under 4 kn over one for
+        30 minutes or more, slowing sharply right at a crossing, or crossing the same one back and forth is recorded,
+        with what it did before and after. About once a week; a record of behaviour, not a finding of intent.</li>
+    <li><b>Identity:</b> sanctioned ships are shown with the names and flags they were sanctioned under. IMO numbers
+        are checked; flag registries reported as fraudulent are marked.</li>
     <li><b>Data:</b> AIS from <a href="https://www.barentswatch.no/">BarentsWatch</a> / Norwegian Coastal
         Administration (NLOD). Sanctions data from <a href="https://www.opensanctions.org/">OpenSanctions</a>
         (CC BY-NC 4.0). Satellite images: Copernicus Sentinel-1 (ESA). Map tiles © Esri.</li>
@@ -139,6 +150,27 @@ function activate(row, show) {
 map.on('click', () => activate(null));
 
 function showCase(c) {
+  if (c.kind === 'over_infrastructure') {
+    const pts = c.track.slice();
+    L.polyline(c.track, { color: css('alert'), weight: 4, opacity: .9 }).addTo(evidence);
+    tag(c.track[0], `${when(c.since)}: ${c.speed_min}-${c.speed_max} kn over ${c.lines.join(', ')}`, css('alert')).addTo(evidence);
+    if (c.stopped_after) {
+      const p = [c.stopped_after.lat, c.stopped_after.lon]; pts.push(p);
+      L.circleMarker(p, { radius: 8, color: css('ok'), weight: 2, fill: false }).addTo(evidence);
+      tag(p, `stopped ${when(c.stopped_after.time)}${c.stopped_after.near ? ' near ' + c.stopped_after.near : ''}`, css('ok'), 6).addTo(evidence);
+    }
+    (c.satellite_checks || []).forEach(x => {
+      const [x0, y0, x1, y1] = x.bbox;
+      if (x.image) L.imageOverlay(IMAGES + x.image, [[y0, x0], [y1, x1]], { opacity: .85 }).addTo(evidence);
+    });
+    map.fitBounds(L.latLngBounds(pts).pad(0.5), { maxZoom: 12 });
+    return;
+  }
+  if (c.kind === 'identity') {
+    L.circleMarker([c.last.lat, c.last.lon], { radius: 10, color: css('alert'), weight: 2, fill: false }).addTo(evidence);
+    map.setView([c.last.lat, c.last.lon], 8);
+    return;
+  }
   if (c.kind === 'position_unconfirmed') {
     const pts = [];
     c.satellite_checks.forEach(x => {
@@ -187,14 +219,28 @@ function caseRow(c) {
   const r = el('div', 'row');
   const head = el('div', 'head');
   const dot = el('span', 'dot'); dot.style.background = css(c.watch);
-  const status = c.kind === 'position_unconfirmed' ? ['dark', 'position not confirmed']
+  const status = c.kind === 'over_infrastructure' ? ['dark', 'over ' + (c.line_kinds?.includes('pipeline') && !c.line_kinds?.includes('subsea cable') ? 'pipeline' : 'cable')]
+               : c.kind === 'identity' ? ['dark', 'identity']
+               : c.kind === 'position_unconfirmed' ? ['dark', 'position not confirmed']
                : c.status === 'back' ? ['back', `back after ${hours(c.since, c.back.time)} h`]
                : ['dark', c.status === 'lost' ? 'not heard again' : 'silent'];
   head.append(dot, el('span', 'name', c.name), el('span', 'pill ' + status[0], status[1]));
   r.appendChild(head);
   const who = [LABEL[c.watch], c.ship_type && c.ship_type.split(',')[0].toLowerCase(), `${c.country} flag`].filter(Boolean).join(' ');
   r.appendChild(el('div', 'line', `${who}${c.watch === 'sanctioned' ? ', ' + sanctionedBy(c.sanction_sources) : ''}`));
-  if (c.kind === 'position_unconfirmed') {
+  if (c.kind === 'over_infrastructure') {
+    const did = [c.types.includes('slowdown') && c.from_kn ? `slowed sharply from ${c.from_kn} kn` : null,
+                 `moved at ${c.speed_min}-${c.speed_max} kn for ${Math.round(c.minutes)} min`,
+                 c.types.includes('repeated') && c.crossings ? `crossed it ${c.crossings} times` : null].filter(Boolean);
+    let ctx = c.speed_before >= 7 ? ` in the middle of a ${Math.round(c.speed_before)} kn transit` : '';
+    ctx += c.stopped_after?.near ? `; then stopped near ${c.stopped_after.near}`
+         : c.speed_after >= 7 ? `; then continued at ${Math.round(c.speed_after)} kn` : '';
+    r.appendChild(el('div', 'line', `${when(c.since)}: ${did.join(', ')} directly over ${c.lines.join(' and ')}${ctx}.`));
+    (c.satellite_checks || []).filter(x => x.verdict !== 'no_coverage').forEach(x => r.appendChild(el('div', 'line',
+      `Satellite image ${when(x.time)}: ${x.verdict === 'confirmed' ? 'ship seen at its AIS position' : 'no ship at its AIS position'}`)));
+  } else if (c.kind === 'identity') {
+    c.reasons.forEach(x => r.appendChild(el('div', 'line', x.charAt(0).toUpperCase() + x.slice(1) + '.')));
+  } else if (c.kind === 'position_unconfirmed') {
     const [a, b] = c.satellite_checks;
     r.appendChild(el('div', 'line', `Satellite images ${when(a.time)} and ${when(b.time)} covered the position its AIS ` +
       `reported, but no ship was there. Its broadcast position may be false.`));
@@ -207,8 +253,8 @@ function caseRow(c) {
   const h = c.heard_nearby;
   if (h && c.kind !== 'position_unconfirmed') r.appendChild(el('div', 'line', `${h.ships} other ship${h.ships === 1 ? ' was' : 's were'} heard right there in the next hour ` +
                                          `(${h.positions.join(', ')} positions each), so coverage was fine`));
-  if (c.near && c.near.km <= 50) r.appendChild(el('div', 'line', `${c.near.km} km from ${c.near.kind} ${c.near.name}`));
-  if (!c.radar.length && c.kind !== 'position_unconfirmed') r.appendChild(el('div', 'radar', c.backtest ? 'no satellite image of that spot during the silence'
+  if (c.near && c.near.km <= 50 && c.kind !== 'over_infrastructure') r.appendChild(el('div', 'line', `${c.near.km} km from ${c.near.kind} ${c.near.name}`));
+  if (!c.radar.length && !['position_unconfirmed', 'over_infrastructure', 'identity'].includes(c.kind)) r.appendChild(el('div', 'radar', c.backtest ? 'no satellite image of that spot during the silence'
                                                                    : 'waiting for a satellite image taken during the silence'));
   c.radar.forEach(x => {
     const line = el('div', 'radar ' + x.verdict);
@@ -225,8 +271,11 @@ function caseRow(c) {
     r.appendChild(line);
   });
   if (c.verification?.note) r.appendChild(el('div', 'line', c.verification.note));
-  r.appendChild(el('div', 'line', `Evidence: ${strength(c)}${c.backtest ? ' · found by backtest' : ''}`));
-  r.onclick = () => activate(r, () => showCase(c));
+  if (!['over_infrastructure', 'identity'].includes(c.kind))
+    r.appendChild(el('div', 'line', `Evidence: ${strength(c)}${c.backtest ? ' · found by backtest' : ''}`));
+  else if (c.backtest) r.appendChild(el('div', 'line', 'Found by backtest'));
+  r.dataset.case = c.id;
+  r.onclick = () => { history.replaceState(null, '', '#case=' + encodeURIComponent(c.id)); activate(r, () => showCase(c)); };
   return r;
 }
 
@@ -250,21 +299,46 @@ function shipRow(s, marker, v) {
   if (s.last.speed != null) bits.push(`${Math.round(s.last.speed)} kn`);
   if (Date.now() - new Date(s.last.time) > 2 * 3600e3) bits.push(`last heard ${ago(s.last.time)}`);
   r.appendChild(el('div', 'line', bits.join(' · ')));
+  const id = s.identity || {};
+  const facts = [];
+  if (id.known_as?.length) facts.push(`sanctioned as ${id.known_as.slice(0, 3).join(', ')}`);
+  if (id.flags_on_record?.length) facts.push(`flags on record: ${id.flags_on_record.join(', ')}`);
+  if (id.false_flag) facts.push(`flag registry (${id.false_flag}) reported as fraudulent`);
+  if (id.position_jumps) facts.push(`AIS seen in two places at once ${id.position_jumps}x in 48 h`);
+  if (facts.length) r.appendChild(el('div', 'line', facts.join(' · ')));
   const sat = satelliteLine(v);
   if (sat) r.appendChild(el('div', sat[0], sat[1]));
   r.onclick = () => activate(r, () => { map.setView(marker.getLatLng(), 9); marker.openTooltip(); });
   return r;
 }
 
-function render(watch, cases, verified) {
+function render(watch, cases, verified, seen) {
   $('status').style.background = Date.now() - new Date(watch.updated) < 3 * 3600e3 ? css('ok') : '#d29922';
-  $('updated').textContent = `AIS checked ${ago(watch.updated)}.`;
+  const satTimes = Object.values(verified).flatMap(v => v.checks.map(c => c.time)).sort();
+  $('updated').textContent = `AIS checked ${ago(watch.updated)}` +
+    (satTimes.length ? `, latest satellite image checked from ${when(satTimes[satTimes.length - 1])}.` : '.');
   const list = $('list');
+
+  // the last 7 days in numbers
+  const weekAgo = new Date(Date.now() - 7 * 864e5).toISOString();
+  const seenWeek = Object.values(seen).filter(r => r.last >= weekAgo);
+  const confirmed = Object.entries(verified).filter(([, v]) => v.checks.some(c => c.verdict === 'confirmed' && c.time >= weekAgo)).length;
+  const events = cases.filter(c => c.status !== 'cleared' && !c.backtest && c.since >= weekAgo);
+  const n = k => events.filter(c => (c.kind || 'dark_coastal') === k || (k === 'dark' && /^dark/.test(c.kind || 'dark_coastal'))).length;
+  const box = el('div', 'week');
+  [[seenWeek.filter(r => r.watch === 'sanctioned').length, 'sanctioned ships seen'], [confirmed, 'confirmed by satellite'],
+   [seenWeek.filter(r => r.watch !== 'sanctioned').length, 'Russian / Chinese'],
+   [n('dark'), 'went dark'], [n('over_infrastructure'), 'lingered over cables'],
+   [n('position_unconfirmed') + n('identity'), 'position / identity']].forEach(([v, label], i) => {
+    const d = el('div', i >= 3 && v ? 'hot' : null); d.append(el('b', null, String(v)), el('span', null, label)); box.appendChild(d);
+  });
+  list.appendChild(el('h2', null, 'Last 7 days off Norway'));
+  list.appendChild(box);
 
   cases = cases.filter(c => c.status !== 'cleared');   // checked and found to be a coverage gap
   list.appendChild(el('h2', null, `Cases (${cases.length})`));
   if (!cases.length) list.appendChild(el('div', 'empty',
-    `No case yet: no watched ship has switched off AIS or broadcast a position the satellite images contradict. When one does, a case opens here with the evidence, and a GitHub issue is posted.`));
+    `No case yet. When a watched ship goes dark, broadcasts a position the satellite images contradict, lingers over a cable or pipeline, or fails an identity check, a case opens here with the evidence and a GitHub issue is posted.`));
   cases.forEach(c => list.appendChild(caseRow(c)));
 
   const ships = watch.ships.slice().sort((a, b) => ORDER.indexOf(a.watch) - ORDER.indexOf(b.watch));
@@ -279,8 +353,10 @@ function render(watch, cases, verified) {
     m.on('click', e => { L.DomEvent.stopPropagation(e); row.click(); row.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); });
     list.appendChild(row);
   });
-  cases.filter(c => c.status === 'dark').forEach(c =>
+  cases.filter(c => c.status === 'dark' && !c.kind?.startsWith('over')).forEach(c =>
     L.circleMarker([c.last.lat, c.last.lon], { radius: 10, color: css('alert'), weight: 2, dashArray: '3 3', fill: false }).addTo(shipsLayer));
+  const linked = decodeURIComponent((location.hash.match(/^#case=(.+)$/) || [])[1] || '');      // shared link to a case
+  if (linked) document.querySelector(`.row[data-case="${CSS.escape(linked)}"]`)?.click();
 }
 
 function drawLayers(d) {
@@ -322,10 +398,10 @@ function drawLayers(d) {
 })();
 
 const getJSON = url => fetch(url, { cache: 'no-store' }).then(r => r.ok ? r.json() : null).catch(() => null);
-Promise.all([getJSON('watch.json'), getJSON('cases.json'), getJSON('layers.json'), getJSON('verified.json')]).then(([watch, cases, layers, verified]) => {
+Promise.all([getJSON('watch.json'), getJSON('cases.json'), getJSON('layers.json'), getJSON('verified.json'), getJSON('seen.json')]).then(([watch, cases, layers, verified, seen]) => {
   drawLayers(layers);
   if (!watch) throw new Error('no data');
-  render(watch, cases?.cases || [], verified || {});
+  render(watch, cases?.cases || [], verified || {}, seen || {});
 }).catch(() => { $('list').innerHTML = '<div class="empty">Could not load ship data.</div>'; });
 
 $('about-link').onclick = () => $('about').showModal();

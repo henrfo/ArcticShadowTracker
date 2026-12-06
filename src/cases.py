@@ -65,5 +65,62 @@ def update_from_events(cases: list, ships: list, events: list, now: datetime) ->
     return changes
 
 
+def update_from_infra(cases: list, events: list) -> int:
+    """Cases of kind 'over_infrastructure' from src/infra_watch.py events."""
+    by_id = {c['id']: c for c in cases}
+    changes = 0
+    for e in events:
+        case_id = f"{e['mmsi']}-infra-{e['start'][:16].replace('-', '').replace(':', '')}"
+        fields = {k: e[k] for k in ('types', 'lines', 'line_kinds', 'minutes', 'speed_min', 'speed_max', 'from_kn',
+                                    'crossings', 'nav_status', 'track', 'speed_before', 'speed_after', 'stopped_after')}
+        if case_id in by_id:
+            if by_id[case_id].get('minutes') != e['minutes']:
+                by_id[case_id].update(fields, end=e['end'])
+                changes += 1
+            continue
+        case = {'id': case_id, 'kind': 'over_infrastructure', 'mmsi': e['mmsi'], 'imo': e.get('imo'), 'name': e['name'],
+                'watch': e['watch'], 'country': e['country'], 'ship_type': e.get('ship_type'), 'length_m': e.get('length_m'),
+                'destination': e.get('destination'), 'sanction_sources': e.get('sanction_sources'),
+                'since': e['start'], 'end': e['end'], 'last': {**e['position'], 'speed': e['speed_min'], 'course': None},
+                'near': infrastructure.nearest(e['position']['lat'], e['position']['lon']),
+                'status': 'noted', 'back': None, 'moved_km': None, 'heard_nearby': None, 'zone': None,
+                'radar': [], 'satellite_checks': [], 'issue': None,
+                'notified': {'opened': False, 'radar': 0, 'closed': False}, **fields}
+        cases.append(case)
+        by_id[case_id] = case
+        changes += 1
+    return changes
+
+
+def update_from_identity(cases: list, ships: list, now: datetime) -> int:
+    """Identity cases (rare): invalid IMO on a watched ship, or a sanctioned ship in two places at once."""
+    by_id = {c['id']: c for c in cases}
+    changes = 0
+    for s in ships:
+        i = s.get('identity') or {}
+        reasons = []
+        if i.get('imo_valid') is False:
+            reasons.append(f"broadcasts IMO {s.get('imo')}, which fails the IMO check digit (not a real IMO number)")
+        if s['watch'] == 'sanctioned' and (i.get('position_jumps') or 0) >= 2:
+            reasons.append(f"its MMSI was reported in two places more than 50 km apart within 10 minutes "
+                           f"{i['position_jumps']} times in 48 h (identity shared or cloned)")
+        if not reasons:
+            continue
+        case_id = f"{s['mmsi']}-identity-{now:%Y%m%d}"
+        if any(c['id'].startswith(f"{s['mmsi']}-identity-") and c.get('reasons') == reasons for c in cases):
+            continue
+        cases.append({'id': case_id, 'kind': 'identity', 'mmsi': s['mmsi'], 'imo': s.get('imo'), 'name': s['name'],
+                      'watch': s['watch'], 'country': s['country'], 'ship_type': s.get('ship_type'),
+                      'length_m': s.get('length_m'), 'destination': s.get('destination'),
+                      'sanction_sources': s.get('sanction_sources'), 'since': now.strftime('%Y-%m-%dT%H:%M:%SZ'),
+                      'last': {'lat': s['last']['lat'], 'lon': s['last']['lon'], 'speed': s['last'].get('speed'),
+                               'course': s['last'].get('course')},
+                      'near': None, 'reasons': reasons, 'identity': i, 'status': 'noted', 'back': None,
+                      'moved_km': None, 'heard_nearby': None, 'zone': None, 'radar': [], 'issue': None,
+                      'notified': {'opened': False, 'radar': 0, 'closed': False}})
+        changes += 1
+    return changes
+
+
 def silence_end(case: dict, now: datetime) -> datetime:
     return datetime.fromisoformat(case['back']['time'].replace('Z', '+00:00')) if case['back'] else now

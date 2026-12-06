@@ -20,12 +20,12 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 1
 
       - name: Setup Python 3.12
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: '3.12'
           cache: 'pip'
@@ -50,7 +50,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data/cases.json
+          git add data/cases.json data/seen.json
           if git diff --staged --quiet; then echo "no changes"; exit 0; fi
           git commit -m "Cases update $(date -u '+%Y-%m-%d %H:%M UTC')"
           git pull --rebase --autostash origin main
@@ -60,11 +60,11 @@ jobs:
         run: |
           rm -rf site && mkdir site
           cp web/index.html web/layers.json site/
-          cp data/watch.json data/cases.json site/
+          cp data/watch.json data/cases.json data/seen.json site/
           cp data/verified.json site/ 2>/dev/null || echo "no satellite checks yet"
 
       - name: Deploy to GitHub Pages
-        uses: peaceiris/actions-gh-pages@v3
+        uses: peaceiris/actions-gh-pages@v4
         with:
           deploy_key: ${{ secrets.ACTIONS_DEPLOY_KEY }}
           publish_dir: ./site

@@ -118,6 +118,30 @@ def main() -> int:
         by_watch[s['watch']] = by_watch.get(s['watch'], 0) + 1
     print(f"{len(ships)} watched ships with tracks: {by_watch}")
 
+    if '--infra' in sys.argv:            # cable/pipeline behaviour only (dry run unless --save)
+        from src import infra_watch
+        found = []
+        for s, tr in zip(ships, ship_tracks):
+            for e in infra_watch.find_events(s, tr):
+                found.append(e)
+                ctx = e['stopped_after']
+                print(f"  {e['start'][5:16]} {e['name'][:18]:18s} {e['watch']:18s} {','.join(e['types']):18s} "
+                      f"{e['minutes']:5d} min {e['speed_min']}-{e['speed_max']} kn (before {e['speed_before']}, after {e['speed_after']}) "
+                      f"over {', '.join(e['lines'])[:60]} | stopped after: {(ctx or {}).get('near')}")
+        if '--save' in sys.argv:
+            cases = case_store.load()
+            before = {c['id'] for c in cases}
+            case_store.update_from_infra(cases, found)
+            new = [c for c in cases if c['id'] not in before]
+            cop = copernicus.get_token()
+            for c in new:
+                c['backtest'] = True
+                c['notified'] = {'opened': True, 'radar': 0, 'closed': True}
+                I.check_infra(c, now, cop, token, 4)
+            case_store.save(cases)
+            print(f"saved {len(new)} infrastructure cases (backtest, no issues)")
+        return 0
+
     # 3. silences, same rule as live
     coverage = D.build_coverage(list(latest.values()), ship_tracks)
     events = [e for s, tr in zip(ships, ship_tracks) for e in D.find_silences(s, tr, coverage, now)]

@@ -33,12 +33,16 @@ def fetch_vessels() -> dict:
         risk = row['risk']
         if not imo.isdigit() or not ('sanction' in risk or 'mare.shadow' in risk):
             continue
-        vessels[imo] = {
-            'name': row['caption'],
-            'risk': risk,
-            'sources': row['datasets'],
-            'url': row['url'],
-        }
+        # one row per sanctioning body: merge names, flags and sources per IMO
+        v = vessels.setdefault(imo, {'name': row['caption'], 'names': [], 'flags': [], 'risk': '', 'sources': '', 'url': row['url']})
+        for n in [row['caption']] + [a for a in row.get('aliases', '').split(';') if a]:
+            if n and n.upper() not in {x.upper() for x in v['names']}:
+                v['names'].append(n)
+        for f in [x for x in row.get('flag', '').split(';') if x]:          # flag only, not 'associated countries'
+            if f not in v['flags']:
+                v['flags'].append(f)
+        v['risk'] = ';'.join(sorted(set(filter(None, (v['risk'] + ';' + risk).split(';')))))
+        v['sources'] = ';'.join(sorted(set(filter(None, (v['sources'] + ';' + row['datasets']).split(';')))))
     return vessels
 
 

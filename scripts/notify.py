@@ -50,7 +50,46 @@ def gh(*args) -> str:
     return subprocess.run(['gh', *args, '--repo', REPO], check=True, capture_output=True, text=True).stdout.strip()
 
 
+def infra_sentence(c: dict) -> str:
+    what = {'slow': f"moved at {c['speed_min']}-{c['speed_max']} kn for {c['minutes']} min",
+            'slowdown': f"slowed sharply from {c.get('from_kn')} kn", 'repeated': f"crossed it {c.get('crossings')} times"}
+    parts = [what[t] for t in ('slowdown', 'slow', 'repeated') if t in c['types']]
+    lines = ' and '.join(c['lines'])
+    s = f"{' and '.join(parts)} directly over {lines}"
+    if c.get('speed_before') and c['speed_before'] >= 7:
+        s += f", in the middle of a {c['speed_before']:.0f} kn transit"
+    stop = c.get('stopped_after')
+    if stop and stop.get('near'):
+        s += f"; it then stopped near {stop['near']}"
+    elif c.get('speed_after') and c['speed_after'] >= 7:
+        s += f"; it then continued at {c['speed_after']:.0f} kn"
+    return s
+
+
+def link(c: dict) -> str:
+    return f"{PAGE}/#case={c['id']}"
+
+
 def opened_text(c: dict) -> tuple:
+    if c.get('kind') == 'identity':
+        title = f"{c['name']}: identity check failed ({LABELS.get(c['watch'], c['watch'])})"
+        body = '\n'.join([f"**{c['name']}** (MMSI {c['mmsi']}, {c['country']} flag):", ''] +
+                          [f"- {r}" for r in c['reasons']] + ['', f"Map: {link(c)}"])
+        return title, body
+    if c.get('kind') == 'over_infrastructure':
+        title = f"{c['name']} {'slowed down' if 'slowdown' in c['types'] else 'lingered'} over {c['lines'][0]} ({LABELS.get(c['watch'], c['watch'])})"
+        body = '\n'.join([
+            f"**{c['name']}** ({c.get('ship_type') or 'ship'}, {c['country']} flag) {infra_sentence(c)}.",
+            '',
+            f"- When: {when(c['since'])} to {when(c['end'])}",
+            f"- Where: {place(c['last']['lat'], c['last']['lon'])}",
+            f"- IMO {c.get('imo') or '?'} · MMSI {c['mmsi']}" + (f" · sanctioned/listed by: {sources(c['sanction_sources'])}" if c.get('sanction_sources') else ''),
+            '',
+            "Ships cross cables and pipelines all the time; lingering or slowing sharply right over one is rare "
+            "(about once a week among watched ships). This is a record of behaviour, not a finding of intent.",
+            f"Map: {link(c)}",
+        ])
+        return title, body
     if c.get('kind') == 'position_unconfirmed':
         a, b = c['satellite_checks']
         title = f"{c['name']}: AIS position not confirmed by satellite ({LABELS.get(c['watch'], c['watch'])})"
@@ -63,7 +102,7 @@ def opened_text(c: dict) -> tuple:
             "The broadcast position may be false (spoofing). The same check found every other sanctioned ship within "
             "0.1-0.5 km of its AIS position.",
             f"- IMO {c.get('imo') or '?'} · MMSI {c['mmsi']}",
-            f"Map: {PAGE}",
+            f"Map: {link(c)}",
         ])
         return title, body
     title = f"{c['name']} went dark ({LABELS.get(c['watch'], c['watch'])})"
@@ -83,7 +122,7 @@ def opened_text(c: dict) -> tuple:
         f"- IMO {c.get('imo') or '?'} · MMSI {c['mmsi']}" + (f" · sanctioned/listed by: {sources(c['sanction_sources'])}" if c.get('sanction_sources') else ''),
         '',
         "Satellite images (Sentinel-1 radar, works at night and through cloud) taken during the silence will be checked automatically and reported here.",
-        f"Map: {PAGE}",
+        f"Map: {link(c)}",
     ])
     return title, body
 
