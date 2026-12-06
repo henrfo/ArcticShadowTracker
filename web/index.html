@@ -166,6 +166,7 @@ function showCase(c) {
 // ---------- list ----------
 function strength(c) {   // what we can actually show, not a guess
   if (c.verification?.danish_ais === 'pending') return 'unverified (Danish AIS not yet available)';
+  if (c.verification?.danish_ais === 'not_heard' && c.heard_nearby?.ships >= 2) return 'strong';
   const radarHit = c.radar.some(x => x.verdict === 'found' && x.echo.km_from_expected <= 5);
   return (c.heard_nearby?.ships >= 3 || radarHit) ? 'strong' : 'moderate';
 }

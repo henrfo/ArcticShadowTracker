@@ -26,7 +26,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent.parent))
-from src import barentswatch, cases as case_store
+from src import barentswatch, cases as case_store, zones
 from src.ais_ship_types import get_ship_type
 from src.mmsi_country_reference import MMSI_COUNTRY_MAP
 from src.watchlist import load_shadow_fleet, watch_label
@@ -116,9 +116,16 @@ def heard_nearby(token: str, mmsi: str, details: dict) -> dict:
 
 
 def confirm(token: str, events: list) -> list:
-    """Keep only silences where other ships around were still being heard (see NEARBY_*)."""
+    """Keep only silences inside reliable Norwegian coverage (src/zones.py) where other ships
+    around were still being heard at the time (see NEARBY_*)."""
     kept = []
     for e in events:
+        last = e['details']['last_position']
+        ok, why = zones.reliable(last['lat'], last['lon'])
+        e['details']['zone'] = why
+        if not ok:
+            print(f"  {e['vessel_name']}: went quiet {why}; may just have left Norwegian range, skipped")
+            continue
         try:
             e['details']['heard_nearby'] = heard_nearby(token, e['mmsi'], e['details'])
         except Exception as exc:  # can't confirm -> don't claim

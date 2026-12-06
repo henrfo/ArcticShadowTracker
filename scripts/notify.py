@@ -91,6 +91,8 @@ def radar_text(c: dict, r: dict) -> str:
 
 
 def closed_text(c: dict) -> str:
+    if c['status'] == 'cleared':
+        return f"Cleared: {c['cleared']['note']} Source: {c['cleared']['by']}."
     if c['status'] == 'back':
         hours = (datetime.fromisoformat(c['back']['time'].replace('Z', '+00:00'))
                  - datetime.fromisoformat(c['since'].replace('Z', '+00:00'))).total_seconds() / 3600
@@ -110,11 +112,18 @@ def main() -> int:
             c['issue'] = int(gh('issue', 'create', '--title', title, '--body', body).rsplit('/', 1)[-1])
             n['opened'] = True
             sent += 1
+        if c.get('issue') is None:      # backtest cases have no issue; nothing to update
+            continue
+        v = c.get('verification') or {}
+        if v.get('danish_ais') == 'not_heard' and not n.get('danish'):
+            gh('issue', 'comment', str(c['issue']), '--body', f"Checked against Danish AIS: {v['note']}")
+            n['danish'] = True
+            sent += 1
         for r in c['radar'][n['radar']:]:
             gh('issue', 'comment', str(c['issue']), '--body', radar_text(c, r))
             sent += 1
         n['radar'] = len(c['radar'])
-        if c['status'] in ('back', 'lost') and not n['closed']:
+        if c['status'] in ('back', 'lost', 'cleared') and not n['closed']:
             gh('issue', 'comment', str(c['issue']), '--body', closed_text(c))
             gh('issue', 'close', str(c['issue']))
             n['closed'] = True

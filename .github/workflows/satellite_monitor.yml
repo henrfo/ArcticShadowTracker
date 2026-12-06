@@ -40,6 +40,9 @@ jobs:
           BARENTSWATCH_CLIENT_SECRET: ${{ secrets.BARENTSWATCH_CLIENT_SECRET }}
         run: python scripts/investigate.py
 
+      - name: Cross-check southern cases against Danish AIS (published ~3 days later)
+        run: python scripts/crosscheck_dk.py
+
       - name: Publish radar pictures (branch radar-images, replaced each run, no history)
         env:
           GH_TOKEN: ${{ github.token }}
