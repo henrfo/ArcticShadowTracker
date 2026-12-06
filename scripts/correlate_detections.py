@@ -42,6 +42,8 @@ AIS_WINDOW_MIN = 20            # look for AIS fixes this close to the image time
 DARK_MIN_LENGTH_M = 100        # tanker-sized
 DARK_MIN_PEAK_DB = -10         # steel-ship bright in VH; rocks and sea are dimmer
 PAGE_DAYS = 7                  # how much radar history the page shows
+# Radar pictures live on an orphan branch (no history), refreshed by satellite_monitor.yml
+IMAGE_BASE = 'https://raw.githubusercontent.com/henrfo/ArcticShadowTracker/radar-images'
 
 logging.basicConfig(level=logging.INFO, format='%(asctime)s %(levelname)s %(message)s')
 logger = logging.getLogger('correlate')
@@ -133,7 +135,8 @@ def correlate_tile(tile: dict, token: str, static: dict, sanctioned: dict) -> No
             d['ais'] = None
     tile['ais_ship_count'] = len(ships)
     tile['watched_in_image'] = [{'mmsi': s['mmsi'], 'name': s['name'], 'watch': s['watch'],
-                                 'length_m': s['length_m'], 'seen': s['mmsi'] in seen}
+                                 'length_m': s['length_m'], 'seen': s['mmsi'] in seen,
+                                 'lat': round(s['lat'], 5), 'lon': round(s['lon'], 5)}  # AIS at image time
                                 for s in ships if s['watch']]
     tile['dark'] = [d for d in tile['detections'] if d['ais'] is None
                     and d['length_m'] >= DARK_MIN_LENGTH_M and d['peak_db'] >= DARK_MIN_PEAK_DB]
@@ -159,7 +162,8 @@ def main() -> int:
 
     cutoff = datetime.now(timezone.utc) - timedelta(days=PAGE_DAYS)
     passes = [{
-        'time': t['tile_datetime'], 'bbox': t['bbox'],
+        'time': t['tile_datetime'], 'bbox': t['bbox'], 'zone': t.get('zone'),
+        'image': f"{IMAGE_BASE}/{t['image']}" if t.get('image') else None,
         'ais_ships': t.get('ais_ship_count', 0),
         'detections': len(t['detections']),
         'matched': sum(1 for d in t['detections'] if d.get('ais')),

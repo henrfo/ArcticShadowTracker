@@ -37,6 +37,7 @@ from pathlib import Path
 
 import numpy as np
 import tifffile
+from PIL import Image
 from scipy.ndimage import binary_dilation, find_objects, label, uniform_filter
 from shapely.geometry import Point, shape
 from shapely.ops import unary_union
@@ -47,6 +48,8 @@ SATELLITE_DIR = BASE_DIR / 'data' / 'satellite_imagery'
 TILES_DIR = SATELLITE_DIR / 'tiles'
 METADATA_PATH = SATELLITE_DIR / 'metadata.json'
 DETECTIONS_PATH = SATELLITE_DIR / 'detections.json'
+PNG_DIR = SATELLITE_DIR / 'radar_png'   # published to the radar-images branch, not committed
+PNG_MAX_PX = 1200
 LAND_GEOJSON_PATH = BASE_DIR / 'data' / 'ne_50m_land.geojson'
 
 DETECTOR = 'vh-cfar-v2'          # tiles from older detectors are dropped from history
@@ -136,8 +139,28 @@ def coverage_grid(vh: np.ndarray, n: int = COVERAGE_GRID) -> list:
                     for c in range(n)) for r in range(n)]
 
 
+def save_png(vh: np.ndarray, name: str) -> str:
+    """Grey radar picture for the page (VH, -35 dB black .. -5 dB white, no-data transparent)."""
+    f = max(1, math.ceil(max(vh.shape) / PNG_MAX_PX))
+    h, w = (vh.shape[0] // f) * f, (vh.shape[1] // f) * f
+    v = vh[:h, :w]
+    lin = np.nan_to_num(v).reshape(h // f, f, w // f, f).mean(axis=(1, 3))
+    valid = (~np.isnan(v)).reshape(h // f, f, w // f, f).mean(axis=(1, 3)) > 0.5
+    grey = (np.clip((_db(lin) + 35) / 30, 0, 1) * 255).astype(np.uint8)
+    rgba = np.dstack([grey, grey, grey, np.where(valid, 235, 0).astype(np.uint8)])
+    PNG_DIR.mkdir(parents=True, exist_ok=True)
+    Image.fromarray(rgba, 'RGBA').save(PNG_DIR / name, optimize=True)
+    return name
+
+
+def png_name(tile: dict) -> str:
+    stamp = (tile.get('datetime') or '')[:19].replace('-', '').replace(':', '')
+    zone = ''.join(ch if ch.isalnum() else '-' for ch in (tile.get('zone') or 'tile'))
+    return f"{stamp}_{zone}.png"
+
+
 def detect_tile(tile: dict):
-    """(ships, coverage grid) for one tile, or None if the file isn't usable."""
+    """(ships, coverage grid, png name) for one tile, or None if the file isn't usable."""
     path = TILES_DIR / (tile.get('filename') or '')
     if not tile.get('bbox') or not path.is_file():
         return None
@@ -147,7 +170,7 @@ def detect_tile(tile: dict):
         return None
     logger.info("Detecting ships in %s", path.name)
     vh = arr[..., 1].astype(np.float32)
-    return detect_ships(vh, tile['bbox']), coverage_grid(vh)
+    return detect_ships(vh, tile['bbox']), coverage_grid(vh), save_png(vh, png_name(tile))
 
 
 def save(records: list) -> None:
@@ -182,10 +205,10 @@ def main() -> int:
         result = detect_tile(t)
         if result is None:      # file not on disk (older run) or unusable
             continue
-        ships, coverage = result
+        ships, coverage, image = result
         records.append({'tile_id': t.get('id'), 'filename': t.get('filename'), 'detector': DETECTOR,
                         'tile_datetime': t.get('datetime'), 'zone': t.get('zone'), 'bbox': t.get('bbox'),
-                        'coverage': coverage, 'detections': ships})
+                        'coverage': coverage, 'image': image, 'detections': ships})
     logger.info("%d tiles processed, %d ships", len(records), sum(len(r['detections']) for r in records))
     save(records)
     return 0

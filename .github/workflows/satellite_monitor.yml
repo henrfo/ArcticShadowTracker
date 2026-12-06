@@ -49,6 +49,31 @@ jobs:
         run: |
           python scripts/correlate_detections.py
 
+      - name: Publish radar pictures (branch radar-images, last 7 days, no history)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          mkdir -p /tmp/ri
+          # Start from the pictures already published, add today's, keep only those radar.json lists
+          if git fetch --depth=1 origin radar-images 2>/dev/null; then git archive FETCH_HEAD | tar -x -C /tmp/ri; fi
+          cp data/satellite_imagery/radar_png/*.png /tmp/ri/ 2>/dev/null || true
+          python - <<'EOF'
+          import json, os
+          passes = json.load(open('data/satellite_imagery/radar.json'))['passes']
+          keep = {os.path.basename(p['image']) for p in passes if p.get('image')}
+          for f in os.listdir('/tmp/ri'):
+              if f not in keep:
+                  os.remove(os.path.join('/tmp/ri', f))
+          print(f"{len(keep)} radar pictures published")
+          EOF
+          cd /tmp/ri
+          git init -q -b radar-images
+          git add -A
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+              commit -qm "Radar pictures $(date -u '+%Y-%m-%d %H:%M UTC')" || exit 0
+          git push -qf "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git" radar-images
+
       - name: Show metadata on failure for quick debugging
         if: failure()
         run: |
