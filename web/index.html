@@ -148,8 +148,10 @@ const getJSON = url => fetch(url, { cache: 'no-store' }).then(r => r.ok ? r.json
 
 function drawRadar(radar) {
   const dark = [];
+  const images = L.layerGroup();
   (radar ? radar.passes : []).forEach(p => {
     const [x0, y0, x1, y1] = p.bbox;
+    if (p.image) L.imageOverlay(p.image, [[y0, x0], [y1, x1]], { opacity: .9 }).addTo(images);
     L.rectangle([[y0, x0], [y1, x1]], { color: '#8d8d8d', weight: 1, opacity: .5, fill: false, dashArray: '2 4' })
       .bindTooltip(`Radar image ${hhmm(p.time)} (${ago(p.time)})<br>${p.matched} detections matched to AIS · ${p.dark.length} without AIS`)
       .addTo(map);
@@ -160,6 +162,10 @@ function drawRadar(radar) {
       dark.push({ ...d, time: p.time, marker: m });
     });
   });
+  if (images.getLayers().length) {
+    images.addTo(map);
+    L.control.layers(null, { 'Radar images (Sentinel-1)': images }, { collapsed: false }).addTo(map);
+  }
   return dark.sort((a, b) => b.time.localeCompare(a.time));
 }
 
