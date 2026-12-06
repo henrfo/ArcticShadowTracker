@@ -25,19 +25,26 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+import requests
+
 sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 from src import barentswatch, cases as case_store, infra_watch, zones
 from src.ais_ship_types import get_ship_type
 from src.mmsi_country_reference import MMSI_COUNTRY_MAP
-from src.watchlist import identity, load_shadow_fleet, watch_label
+from src.watchlist import CHECKED, identity, load_shadow_fleet, watch_label
 
 OUT = Path(__file__).parent.parent.parent / 'data' / 'anomalies' / 'anomalies.json'
 WATCH_OUT = Path(__file__).parent.parent.parent / 'data' / 'watch.json'   # what the page reads
 SEEN = Path(__file__).parent.parent.parent / 'data' / 'seen.json'          # rolling 8 days: who was here (weekly report)
-TRACK_STEP_MIN = 10                    # thin tracks to one point per 10 min for the page
 SANCTIONED = {}                        # set in main(); used for identity facts in watch.json
 GAP_HOURS = 3
 WINDOW_HOURS = 48
+# Tracks on the page, as on the old map: last 2 h solid, to 48 h dashed, to 7 days dotted.
+# The part older than 48 h is carried over from the last published watch.json, so a normal
+# run fetches only 48 h; a ship seen for the first time gets one 7-day fetch.
+HISTORY_DAYS = 7
+TRACK_STEPS_MIN = ((120, 5), (WINDOW_HOURS * 60, 15), (HISTORY_DAYS * 1440, 120))   # (up to age, one point per)
+PREV_WATCH_URL = 'https://henrfo.github.io/ArcticShadowTracker/watch.json'
 COAST = {'terra', 'offshore'}          # BarentsWatch streams from coast/offshore stations
 # Coverage grid ~5.5 x 4 km at 70°N, 1 h look-ahead. Tuned 2026-12-06 on the 36
 # watched ships: caught 13/16 artificially removed silences (the 3 misses were on
@@ -273,18 +280,39 @@ def find_silences(ship: dict, track: list, coverage: set, now: datetime) -> list
     return out
 
 
-def thin_track(track: list) -> list:
-    """[[lat, lon], ...] with at most one point per TRACK_STEP_MIN minutes."""
-    out, last_t = [], None
-    for p in sorted(track, key=lambda p: p['msgtime']):
-        t = parse_time(p['msgtime'])
-        if last_t is None or t - last_t >= timedelta(minutes=TRACK_STEP_MIN):
-            out.append([round(p['latitude'], 4), round(p['longitude'], 4)])
-            last_t = t
+def previous_tracks() -> dict:
+    """mmsi -> [(epoch_min, lat, lon)] from the last published watch.json (local copy, else the site)."""
+    try:
+        prev = json.loads(WATCH_OUT.read_text()) if WATCH_OUT.exists() else requests.get(PREV_WATCH_URL, timeout=30).json()
+        t0 = parse_time(prev['updated']).timestamp() // 60
+    except Exception as exc:
+        print(f"  no previous tracks ({exc}); fetching {HISTORY_DAYS} days")
+        return {}
+    out = {}
+    for s in prev.get('ships', []):
+        pts = [(t0 - p[2], p[0], p[1]) for p in (s.get('history') or []) + (s.get('track') or []) if len(p) == 3]
+        if pts:
+            out[s['mmsi']] = pts
     return out
 
 
-def write_watch(ships: list, tracks: list, anomalies: list, now: datetime) -> None:
+def page_track(fixes: list, older: list, now: datetime) -> tuple:
+    """(track, history) for the page, oldest first, as [lat, lon, minutes_ago]: track is the last
+    48 h (a point per 5 min for 2 h, then per 15 min), history 48 h to 7 days (a point per 2 h)."""
+    now_min = now.timestamp() // 60
+    pts = sorted([(parse_time(p['msgtime']).timestamp() // 60, p['latitude'], p['longitude'])
+                  for p in fixes if p.get('latitude') is not None] + older)
+    keep, last = [], None
+    for t, lat, lon in pts:
+        step = next((st for limit, st in TRACK_STEPS_MIN if now_min - t <= limit), None)
+        if step is None or (last is not None and t - last < step):
+            continue
+        keep.append([round(lat, 4), round(lon, 4), int(now_min - t)])
+        last = t
+    return [p for p in keep if p[2] <= WINDOW_HOURS * 60], [p for p in keep if p[2] > WINDOW_HOURS * 60]
+
+
+def write_watch(ships: list, tracks: list, anomalies: list, now: datetime, fetched=None, prev=None) -> None:
     """The one file the page reads: watched ships, their tracks, and dark events."""
     by_mmsi = {}
     for a in anomalies:  # newest first; prefer an ongoing silence over a past one
@@ -292,7 +320,7 @@ def write_watch(ships: list, tracks: list, anomalies: list, now: datetime) -> No
         if cur is None or (a['anomaly_type'] == 'dark_now' and cur['anomaly_type'] != 'dark_now'):
             by_mmsi[a['mmsi']] = a
     out = []
-    for ship, track in zip(ships, tracks):
+    for i, (ship, track) in enumerate(zip(ships, tracks)):
         a = by_mmsi.get(ship['mmsi'])
         dark = None
         if a:
@@ -301,7 +329,10 @@ def write_watch(ships: list, tracks: list, anomalies: list, now: datetime) -> No
                     'since': d['gap_start'], 'until': d['gap_end'], 'last': d['last_position'],
                     'reappeared': d['reappeared_position'], 'moved_km': d['moved_km']}
         ident = identity(ship['mmsi'], ship['name'], ship.get('imo'), SANCTIONED, sorted(track, key=lambda p: p['msgtime']))
-        out.append({**ship, 'track': thin_track(track), 'dark': dark, 'identity': ident})
+        cut = (now - timedelta(hours=WINDOW_HOURS)).timestamp() // 60
+        older = [p for p in (prev or {}).get(ship['mmsi'], []) if p[0] < cut]
+        line, history = page_track(fetched[i] if fetched else track, older, now)
+        out.append({**ship, 'track': line, 'history': history, 'dark': dark, 'identity': ident})
     WATCH_OUT.write_text(json.dumps({'updated': iso(now), 'ships': out}, separators=(',', ':')))
     seen = json.loads(SEEN.read_text()) if SEEN.exists() else {}
     for s in out:
@@ -340,18 +371,23 @@ def main() -> int:
             })
 
     start, end = iso(now - timedelta(hours=WINDOW_HOURS)), iso(now)
+    prev = previous_tracks()
+    first_seen = iso(now - timedelta(days=HISTORY_DAYS))
 
-    def fetch(ship):
+    def fetch(ship):   # 7 days the first time a ship is seen (its tail on the map), else 48 h
         try:
-            return barentswatch.fetch_track(token, ship['mmsi'], start, end)
+            return barentswatch.fetch_track(token, ship['mmsi'], start if ship['mmsi'] in prev else first_seen, end)
         except Exception as exc:  # one failed track shouldn't sink the run
             print(f"  track fetch failed for {ship['name']}: {exc}")
             return []
 
     with ThreadPoolExecutor(8) as pool:
-        tracks = list(pool.map(fetch, ships))
+        fetched = list(pool.map(fetch, ships))
+    cutoff = now - timedelta(hours=WINDOW_HOURS)
+    tracks = [[p for p in t if parse_time(p['msgtime']) >= cutoff] for t in fetched]   # all checks use 48 h
     coverage = build_coverage(latest, tracks)
-    anomalies = [e for ship, track in zip(ships, tracks)
+    checked = [(s, t) for s, t in zip(ships, tracks) if s['watch'] in CHECKED]   # not Norwegian military/police
+    anomalies = [e for ship, track in checked
                  for e in find_silences(ship, track, coverage, now)]
     anomalies = confirm(token, anomalies)
     anomalies.sort(key=lambda a: a['detected_at'], reverse=True)
@@ -373,20 +409,20 @@ def main() -> int:
         'severity_breakdown': severity,
     }, indent=2))
 
-    watched = write_watch(ships, tracks, anomalies, now)
+    watched = write_watch(ships, tracks, anomalies, now, fetched, prev)
 
     cases = case_store.load()
     changed = case_store.update_from_events(cases, ships, anomalies, now)
-    infra = [e for ship, track in zip(ships, tracks) for e in infra_watch.find_events(ship, track)]
+    infra = [e for ship, track in checked for e in infra_watch.find_events(ship, track)]
     changed += case_store.update_from_infra(cases, infra)
-    changed += case_store.update_from_identity(cases, watched, now)
+    changed += case_store.update_from_identity(cases, [s for s in watched if s['watch'] in CHECKED], now)
     for e in infra:
         print(f"  over infrastructure: {e['name']} {e['start'][5:16]} {e['minutes']} min "
               f"{e['speed_min']}-{e['speed_max']} kn over {', '.join(e['lines'])}")
     case_store.save(cases)
     print(f"Cases: {len(cases)} total, {changed} changes this run")
 
-    print(f"Watched ships: {len(ships)}  |  dark events: {len(anomalies)}  -> {OUT.name}, {WATCH_OUT.name}")
+    print(f"Watched ships: {len(checked)} (+{len(ships) - len(checked)} Norwegian military/police shown)  |  dark events: {len(anomalies)}  -> {OUT.name}, {WATCH_OUT.name}")
     for a in anomalies:
         d = a['details']
         print(f"  {a['anomaly_type']:9s} {a['vessel_name']:22s} ({a['watch']}) "

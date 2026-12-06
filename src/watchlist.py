@@ -20,6 +20,11 @@ SHADOW_FLAG_PREFIXES = {
 }
 RUSSIA_PREFIXES = {'273'}
 CHINA_PREFIXES = {'412', '413', '414', '477'}  # 477 = Hong Kong
+NORWAY_PREFIXES = {'257', '258', '259'}
+STATE_TYPES = {35, 55}            # AIS ship type: military ops, law enforcement
+# Categories the checks run on. Norwegian military and police ships are shown for context
+# only: going quiet and lingering over cables is part of their job.
+CHECKED = {'sanctioned', 'russia', 'china', 'shadow_flag_tanker'}
 
 
 # Flag registries reported as fraudulent ("false flags": the state has no such registry, or
@@ -91,4 +96,6 @@ def watch_label(mmsi: str, imo, ship_type_code, sanctioned: dict):
         return 'china'
     if prefix in SHADOW_FLAG_PREFIXES and is_tanker(ship_type_code):
         return 'shadow_flag_tanker'
+    if prefix in NORWAY_PREFIXES and ship_type_code in STATE_TYPES:
+        return 'norway_state'
     return None

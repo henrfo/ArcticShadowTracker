@@ -9,7 +9,7 @@
 <style>
   :root { --bg:#141414; --fg:#e8e8e8; --muted:#8d8d8d; --line:#2a2a2a; --panel:#1b1b1b;
           --alert:#ff5d5d; --ok:#3fb950; --radar:#4fc3f7;
-          --sanctioned:#e5534b; --russia:#f0883e; --china:#e3b341; --shadow_flag_tanker:#a371f7; }
+          --sanctioned:#e5534b; --russia:#f0883e; --china:#e3b341; --shadow_flag_tanker:#a371f7; --norway_state:#56d364; }
   * { box-sizing:border-box; }
   body { margin:0; background:var(--bg); color:var(--fg); font:15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
   header { display:flex; justify-content:space-between; align-items:flex-start; padding:26px 36px 16px; }
@@ -48,6 +48,14 @@
   .week .hot b { color:var(--alert); }
   .ship svg { display:block; filter:drop-shadow(0 0 2px #000); }
   .tag { color:var(--fg); font-size:11px; white-space:nowrap; text-shadow:0 0 3px #000, 0 0 3px #000; }
+  .legend { background:rgba(27,27,27,.92); border:1px solid var(--line); border-radius:6px; padding:5px 3px; font-size:13px; color:var(--fg); }
+  .leaflet-left .legend { margin-left:36px; }
+  .legend .item { display:flex; align-items:center; gap:8px; padding:3px 8px; cursor:pointer; border-radius:4px; user-select:none; }
+  .legend .item:hover { background:#262626; } .legend .item.off { opacity:.35; }
+  .legend .key { display:flex; gap:12px; padding:6px 8px 2px; margin-top:4px; border-top:1px solid var(--line); color:var(--muted); font-size:12px; }
+  .legend .key span { display:flex; align-items:center; gap:5px; }
+  #map.focus .trk { opacity:.12; }
+  .legend .n { color:var(--muted); margin-left:auto; padding-left:16px; font-variant-numeric:tabular-nums; }
   .leaflet-tooltip { background:var(--panel); color:var(--fg); border:1px solid var(--line); }
   dialog { background:var(--panel); color:var(--fg); border:1px solid var(--line); border-radius:8px; max-width:560px; padding:26px 30px; }
   dialog::backdrop { background:rgba(0,0,0,.6); }
@@ -81,7 +89,8 @@
      subsea cables and pipelines. Anything that doesn't hold up becomes a case with the evidence.</p>
   <ul>
     <li><b>Which ships:</b> vessels on sanctions and shadow-fleet lists (matched by IMO number), Russian- and
-        Chinese-flagged ships, and tankers under flags typical of the shadow fleet.</li>
+        Chinese-flagged ships, and tankers under flags typical of the shadow fleet. Norwegian military, coast guard and
+        police vessels are shown for context, not checked.</li>
     <li><b>Going dark:</b> only counted where Norwegian receivers reliably hear every ship: inside Norwegian
         territorial waters (or within 15 km of them) or near offshore platforms, silent for over 3 hours while other
         ships right there were still heard. Offshore, a merchant ship with a steady track that the AIS satellites stop
@@ -109,8 +118,12 @@
 <script>
 const IMAGES = location.hostname === 'localhost' ? 'radar/'   // local preview
                                                   : 'https://raw.githubusercontent.com/henrfo/ArcticShadowTracker/radar-images/';
-const LABEL = { sanctioned: 'Sanctioned', russia: 'Russian', china: 'Chinese', shadow_flag_tanker: 'Shadow-flag tanker' };
-const ORDER = ['sanctioned', 'shadow_flag_tanker', 'russia', 'china'];
+const LABEL = { sanctioned: 'Sanctioned', russia: 'Russian', china: 'Chinese', shadow_flag_tanker: 'Shadow-flag tanker',
+                norway_state: 'Norwegian military/police' };
+const GROUP = { sanctioned: 'Sanctioned ships', shadow_flag_tanker: 'Shadow-flag tankers', russia: 'Russian ships',
+                china: 'Chinese ships', norway_state: 'Norwegian military and police' };
+const ORDER = ['sanctioned', 'shadow_flag_tanker', 'russia', 'china', 'norway_state'];
+const typeName = s => { const t = (s.ship_type || '').split(',')[0]; return t.startsWith('Reserved') ? 'type not given' : t.replace('Military ops', 'Military'); };
 const SOURCES = { us_: 'US', eu_: 'EU', gb_: 'UK', ua_: 'Ukraine', ch_: 'Switzerland', ca_: 'Canada' };
 const css = v => getComputedStyle(document.documentElement).getPropertyValue('--' + v).trim();
 const $ = id => document.getElementById(id);
@@ -136,7 +149,7 @@ map.fitBounds([[58, 3], [72, 32]]);
 map.createPane('infra').style.zIndex = 350;              // under ships and evidence
 const shipsLayer = L.layerGroup().addTo(map);
 const evidence = L.layerGroup().addTo(map);      // what's shown for the selected case
-let active = null;
+let active = null, UPDATED = null;
 
 function arrow(color, course, moving) {
   const shape = moving ? `<path d="M0,-8 L5.5,7 L0,3.5 L-5.5,7 Z" fill="${color}" stroke="#111"/>` : `<circle r="4.5" fill="${color}" stroke="#111"/>`;
@@ -146,9 +159,22 @@ function arrow(color, course, moving) {
 const tag = (latlng, text, color, dy = -8) => L.marker(latlng, { interactive: false, icon: L.divIcon({ className: '', iconSize: [0, 0],
   html: `<div class="tag" style="transform:translate(12px,${dy}px);color:${color || ''}">${esc(text)}</div>` }) });
 
+// Tracks as on the old map: last 2 h solid, to 48 h dashed, to 7 days dotted. Points are [lat, lon, minutes ago].
+const TIERS = { normal: [[1.5, .3], [2, .5], [3, .85]], focus: [[2, .75], [3, .9], [4, 1]] };
+function drawTrack(s, color, layer, focus) {
+  const t = s.track || [], recent = t.filter(p => p[2] <= 120), mid = t.filter(p => !(p[2] <= 120));
+  const [h, m, r] = TIERS[focus ? 'focus' : 'normal'];
+  const line = (pts, [weight, opacity], dashArray) => pts.length > 1 && L.polyline(pts.map(p => [p[0], p[1]]),
+    { color, weight, opacity, dashArray, interactive: false, className: focus ? '' : 'trk' }).addTo(layer);
+  line((s.history || []).concat(t.slice(0, 1)), h, '2 7');
+  line(mid.concat(recent.slice(0, 1)), m, '8 5');
+  line(recent, r);
+}
+
 function activate(row, show) {
   active?.classList.remove('active');
   active = row; row?.classList.add('active');
+  map.getContainer().classList.toggle('focus', !!row);      // dim the other tracks
   evidence.clearLayers();
   if (show) show();
 }
@@ -308,8 +334,7 @@ function shipRow(s, marker, v) {
   r.appendChild(head);
   const id = s.identity || {};
   const unreliable = (s.last.speed || 0) > 30 || (id.position_jumps || 0) > 0;     // impossible speeds or jumps
-  const type = s.ship_type.split(',')[0];
-  const bits = [type.startsWith('Reserved') ? 'type not given' : type, `${s.country} flag`];
+  const bits = [typeName(s), `${s.country} flag`];
   if (s.watch === 'sanctioned') bits.push(sanctionedBy(s.sanction_sources));
   if (s.last.speed != null && !unreliable) bits.push(`${Math.round(s.last.speed)} kn`);
   if (Date.now() - new Date(s.last.time) > 2 * 3600e3) bits.push(`last heard ${ago(s.last.time)}`);
@@ -323,11 +348,18 @@ function shipRow(s, marker, v) {
   if (facts.length) r.appendChild(el('div', 'line', facts.join(' · ')));
   const sat = satelliteLine(v);
   if (sat) r.appendChild(el('div', sat[0], sat[1]));
-  r.onclick = () => activate(r, () => { map.setView(marker.getLatLng(), 9); marker.openTooltip(); });
+  r.onclick = () => activate(r, () => {        // its whole track, with where it was 7 days (or first heard) ago
+    drawTrack(s, css(s.watch), evidence, true);
+    const all = (s.history || []).concat(s.track || []), first = all[0];
+    if (first && first[2] != null) tag([first[0], first[1]], when(new Date(UPDATED - first[2] * 60e3)), css(s.watch)).addTo(evidence);
+    map.fitBounds(L.latLngBounds(all.map(p => [p[0], p[1]]).concat([marker.getLatLng()])).pad(0.2), { maxZoom: 9 });
+    marker.openTooltip();
+  });
   return r;
 }
 
 function render(watch, cases, verified, seen) {
+  UPDATED = new Date(watch.updated);
   $('status').style.background = Date.now() - new Date(watch.updated) < 3 * 3600e3 ? css('ok') : '#d29922';
   const satTimes = Object.values(verified).flatMap(v => v.checks.map(c => c.time)).sort();
   $('updated').textContent = `AIS checked ${ago(watch.updated)}` +
@@ -342,7 +374,7 @@ function render(watch, cases, verified, seen) {
   const n = k => events.filter(c => (c.kind || 'dark_coastal') === k || (k === 'dark' && /^dark/.test(c.kind || 'dark_coastal'))).length;
   const box = el('div', 'week');
   [[seenWeek.filter(r => r.watch === 'sanctioned').length, 'sanctioned ships seen'], [confirmed, 'confirmed by satellite'],
-   [seenWeek.filter(r => r.watch !== 'sanctioned').length, 'Russian / Chinese'],
+   [seenWeek.filter(r => r.watch === 'russia' || r.watch === 'china').length, 'Russian / Chinese'],
    [n('dark'), 'went dark'], [n('over_infrastructure'), 'lingered over cables'],
    [n('position_unconfirmed') + n('identity'), 'position / identity']].forEach(([v, label], i) => {
     const d = el('div', i >= 3 && v ? 'hot' : null); d.append(el('b', null, String(v)), el('span', null, label)); box.appendChild(d);
@@ -356,22 +388,53 @@ function render(watch, cases, verified, seen) {
     `No case yet. When a watched ship goes dark, broadcasts a position the satellite images contradict, lingers over a cable or pipeline, or fails an identity check, a case opens here with the evidence and a GitHub issue is posted.`));
   cases.forEach(c => list.appendChild(caseRow(c)));
 
-  const ships = watch.ships.slice().sort((a, b) => ORDER.indexOf(a.watch) - ORDER.indexOf(b.watch));
-  list.appendChild(el('h2', null, `Watching (${ships.length})`));
-  ships.forEach(s => {
-    const color = css(s.watch);
-    if (s.track.length > 1) L.polyline(s.track, { color, weight: 1.5, opacity: .3, interactive: false }).addTo(shipsLayer);
-    const m = L.marker([s.last.lat, s.last.lon], { icon: arrow(color, s.last.course, (s.last.speed || 0) >= 1) }).addTo(shipsLayer);
-    const tip = el('div'); tip.append(el('b', null, s.name), el('br'), el('span', null, `${LABEL[s.watch]} · ${s.ship_type.split(',')[0]} · ${s.country} flag`));
-    m.bindTooltip(tip, { direction: 'top', offset: [0, -8] });
-    const row = shipRow(s, m, verified[s.mmsi]);
-    m.on('click', e => { L.DomEvent.stopPropagation(e); row.click(); row.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); });
-    list.appendChild(row);
+  const groups = {};             // one map layer and one list section per category
+  ORDER.forEach((g, rank) => {
+    const ships = watch.ships.filter(s => s.watch === g);
+    if (!ships.length) return;
+    const layer = L.layerGroup(), section = el('div');
+    section.appendChild(el('h2', null, `${GROUP[g]} (${ships.length})`));
+    ships.forEach(s => {
+      const color = css(g);
+      drawTrack(s, color, layer);
+      const m = L.marker([s.last.lat, s.last.lon], { icon: arrow(color, s.last.course, (s.last.speed || 0) >= 1),
+                                                     zIndexOffset: (ORDER.length - rank) * 1000 }).addTo(layer);
+      const tip = el('div'); tip.append(el('b', null, s.name), el('br'), el('span', null, `${LABEL[g]} · ${typeName(s)} · ${s.country} flag`));
+      m.bindTooltip(tip, { direction: 'top', offset: [0, -8] });
+      const row = shipRow(s, m, verified[s.mmsi]);
+      m.on('click', e => { L.DomEvent.stopPropagation(e); row.click(); row.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); });
+      section.appendChild(row);
+    });
+    list.appendChild(section);
+    groups[g] = { layer, section, n: ships.length };
   });
+  legend(groups);
   cases.filter(c => c.status === 'dark' && !c.kind?.startsWith('over')).forEach(c =>
     L.circleMarker([c.last.lat, c.last.lon], { radius: 10, color: css('alert'), weight: 2, dashArray: '3 3', fill: false }).addTo(shipsLayer));
   const linked = decodeURIComponent((location.hash.match(/^#case=(.+)$/) || [])[1] || '');      // shared link to a case
   if (linked) document.querySelector(`.row[data-case="${CSS.escape(linked)}"]`)?.click();
+}
+
+function legend(groups) {        // the map key; click a category to show or hide it (remembered)
+  const hidden = new Set(JSON.parse(localStorage.getItem('hidden') || '[]'));
+  const box = L.DomUtil.create('div', 'legend');
+  box.title = 'Click to show or hide';
+  Object.entries(groups).forEach(([g, x]) => {
+    const item = el('div', 'item'), dot = el('span', 'dot');
+    dot.style.background = css(g);
+    item.append(dot, el('span', null, GROUP[g]), el('span', 'n', String(x.n)));
+    const show = on => { item.classList.toggle('off', !on); x.section.hidden = !on; on ? x.layer.addTo(map) : x.layer.remove(); };
+    item.onclick = () => { hidden.has(g) ? hidden.delete(g) : hidden.add(g); show(!hidden.has(g));
+                           localStorage.setItem('hidden', JSON.stringify([...hidden])); };
+    show(!hidden.has(g));
+    box.appendChild(item);
+  });
+  const key = el('div', 'key');
+  key.innerHTML = [['', 'last 2 h'], ['7 4', 'to 48 h'], ['1.5 5', 'to 7 days']].map(([d, t]) =>
+    `<span><svg width="22" height="6"><line x1="2" y1="3" x2="20" y2="3" stroke="#bbb" stroke-width="2" stroke-linecap="round" stroke-dasharray="${d}"/></svg>${t}</span>`).join('');
+  box.appendChild(key);
+  L.DomEvent.disableClickPropagation(box);
+  new (L.Control.extend({ onAdd: () => box }))({ position: 'topleft' }).addTo(map);
 }
 
 function drawLayers(d) {

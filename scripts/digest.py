@@ -52,8 +52,10 @@ def build(now: datetime) -> tuple:
         checks = [c for c in verified.get(m, {}).get('checks', []) if parse(c['time']) >= start]
         if any(c['verdict'] == 'confirmed' for c in checks):
             confirmed.append(r['name'])
+    state = sum(r['watch'] == 'norway_state' for r in seen.values())
     lines = [f"**{len(sanc)} sanctioned ships**, {sum(r['watch'] == 'russia' for r in seen.values())} other Russian "
-             f"and {sum(r['watch'] == 'china' for r in seen.values())} Chinese ships were seen off Norway in the last 7 days.",
+             f"and {sum(r['watch'] == 'china' for r in seen.values())} Chinese ships were seen off Norway in the last 7 days."
+             + (f" {state} Norwegian military and police vessels were on AIS." if state else ''),
              '',
              f"**Confirmed by satellite at their AIS position:** {len(confirmed)} "
              f"({', '.join(sorted(confirmed)) or 'none: no usable satellite image'})", '']
