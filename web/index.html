@@ -71,20 +71,21 @@
   <button onclick="this.closest('dialog').close()">Close</button>
   <h3>About</h3>
   <p>Arctic Shadow Tracker watches Russian, Chinese and shadow-fleet ships off the Norwegian coast. When one
-     switches off its AIS transponder, it opens a case and checks satellite radar images taken during the
-     silence to see whether the ship is still there.</p>
+     switches off its AIS transponder, it opens a case and checks satellite images taken during the silence
+     to see whether the ship is still there.</p>
   <ul>
     <li><b>Which ships:</b> vessels on sanctions and shadow-fleet lists (matched by IMO number),
         Russian- and Chinese-flagged ships, and tankers under flags typical of the shadow fleet.</li>
     <li><b>Going dark:</b> AIS silent for over 3 hours while Norwegian coast stations should still hear the ship.
         Ships that simply sail out of range are not counted.</li>
-    <li><b>Radar check:</b> for each Sentinel-1 image taken during the silence, the expected position is estimated
+    <li><b>Satellite check:</b> Sentinel-1 is a radar satellite: it sees ships as bright spots, day and night and through
+        cloud. For each Sentinel-1 image taken during the silence, the expected position is estimated
         (between where the ship went silent and where it reappeared, or projected from its last speed and course).
-        Echoes of other ships that were transmitting are removed; a remaining ship-sized echo near the expected
-        spot is reported as "something is there".</li>
+        Other ships that were transmitting AIS are removed; a remaining ship-sized object near the expected
+        spot is reported as "a ship is there without AIS".</li>
     <li><b>Data:</b> AIS from <a href="https://www.barentswatch.no/">BarentsWatch</a> / Norwegian Coastal
         Administration (NLOD). Sanctions data from <a href="https://www.opensanctions.org/">OpenSanctions</a>
-        (CC BY-NC 4.0). Radar: Copernicus Sentinel-1 (ESA). Map tiles © Esri.</li>
+        (CC BY-NC 4.0). Satellite images: Copernicus Sentinel-1 (ESA). Map tiles © Esri.</li>
   </ul>
   <p><a href="https://github.com/henrfo/ArcticShadowTracker">Source on GitHub</a><br>Made by .</p>
 </dialog>
@@ -114,7 +115,7 @@ function sanctionedBy(s) {
 const map = L.map('map', { zoomSnap: 0.5, zoomControl: false });
 L.control.zoom({ position: 'bottomright' }).addTo(map);
 L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}',
-            { attribution: 'Tiles © Esri · Radar © ESA Copernicus', maxZoom: 16 }).addTo(map);
+            { attribution: 'Tiles © Esri · Satellite © ESA Copernicus', maxZoom: 16 }).addTo(map);
 map.fitBounds([[58, 3], [72, 32]]);
 map.createPane('infra').style.zIndex = 350;              // under ships and evidence
 const shipsLayer = L.layerGroup().addTo(map);
@@ -152,11 +153,11 @@ function showCase(c) {
     if (r.image) L.imageOverlay(IMAGES + r.image, [[y0, x0], [y1, x1]], { opacity: .9 }).addTo(evidence);
     const exp = [r.expected.lat, r.expected.lon]; pts.push(exp);
     L.circle(exp, { radius: r.radius_km * 1000, color: css('radar'), weight: 1, dashArray: '3 5', fill: false }).addTo(evidence);
-    tag(exp, `expected at radar ${when(r.time)}`, css('radar')).addTo(evidence);
+    tag(exp, `should be here at ${when(r.time)}`, css('radar')).addTo(evidence);
     if (r.echo) {
       const e = [r.echo.lat, r.echo.lon]; pts.push(e);
       L.circleMarker(e, { radius: 7, color: css('alert'), weight: 3, fill: false }).addTo(evidence);
-      tag(e, `~${r.echo.length_m} m echo, no AIS`, css('alert'), 6).addTo(evidence);
+      tag(e, `~${r.echo.length_m} m ship, no AIS`, css('alert'), 6).addTo(evidence);
     }
   });
   map.fitBounds(L.latLngBounds(pts).pad(0.4), { maxZoom: 10 });
@@ -184,20 +185,20 @@ function caseRow(c) {
   if (h) r.appendChild(el('div', 'line', `${h.ships} other ship${h.ships === 1 ? ' was' : 's were'} heard right there in the next hour ` +
                                          `(${h.positions.join(', ')} positions each), so coverage was fine`));
   if (c.near && c.near.km <= 50) r.appendChild(el('div', 'line', `${c.near.km} km from ${c.near.kind} ${c.near.name}`));
-  if (!c.radar.length) r.appendChild(el('div', 'radar', c.backtest ? '🛰 no radar image of that spot during the silence'
-                                                                   : '🛰 waiting for a radar image taken during the silence'));
+  if (!c.radar.length) r.appendChild(el('div', 'radar', c.backtest ? '🛰 no satellite image of that spot during the silence'
+                                                                   : '🛰 waiting for a satellite image taken during the silence'));
   c.radar.forEach(x => {
     const line = el('div', 'radar ' + x.verdict);
     if (x.verdict === 'found' && x.echo.km_from_expected <= 5) {
-      line.append(`🛰 Radar ${when(x.time)}: `); line.appendChild(el('b', null, 'a ship is there without AIS'));
-      line.append(` (~${x.echo.length_m} m echo, ${x.echo.km_from_expected} km from where it should be)`);
+      line.append(`🛰 Satellite image ${when(x.time)}: `); line.appendChild(el('b', null, 'a ship is there without AIS'));
+      line.append(` (~${x.echo.length_m} m object, ${x.echo.km_from_expected} km from where it should be)`);
     } else if (x.verdict === 'found') {
       line.classList.remove('found');
-      line.textContent = `🛰 Radar ${when(x.time)}: an unidentified ~${x.echo.length_m} m echo ${x.echo.km_from_expected} km from ` +
+      line.textContent = `🛰 Satellite image ${when(x.time)}: an unidentified ~${x.echo.length_m} m object ${x.echo.km_from_expected} km from ` +
                          `the projected position (wide search, ${Math.round(x.radius_km)} km; could be another ship)`;
     } else line.textContent = x.verdict === 'not_found'
-      ? `🛰 Radar ${when(x.time)}: nothing ship-sized within ${Math.round(x.radius_km)} km of where it should be`
-      : `🛰 Radar ${when(x.time)}: image doesn't cover where it should be`;
+      ? `🛰 Satellite image ${when(x.time)}: nothing ship-sized within ${Math.round(x.radius_km)} km of where it should be`
+      : `🛰 Satellite image ${when(x.time)}: doesn't cover where it should be`;
     r.appendChild(line);
   });
   r.appendChild(el('div', 'line', `Evidence: ${strength(c)}${c.backtest ? ' · found by backtest' : ''}`));
@@ -227,7 +228,7 @@ function render(watch, cases) {
 
   list.appendChild(el('h2', null, `Cases · ships that went dark (${cases.length})`));
   if (!cases.length) list.appendChild(el('div', 'empty',
-    `No watched ship has switched off AIS yet. When one does, a case opens here, satellite radar images from the silence are checked automatically, and a GitHub issue is posted.`));
+    `No watched ship has switched off AIS yet. When one does, a case opens here, satellite images from the silence are checked automatically, and a GitHub issue is posted.`));
   cases.forEach(c => list.appendChild(caseRow(c)));
 
   const ships = watch.ships.slice().sort((a, b) => ORDER.indexOf(a.watch) - ORDER.indexOf(b.watch));
