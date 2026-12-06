@@ -26,7 +26,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent.parent))
-from src import barentswatch
+from src import barentswatch, cases as case_store
 from src.ais_ship_types import get_ship_type
 from src.mmsi_country_reference import MMSI_COUNTRY_MAP
 from src.watchlist import load_shadow_fleet, watch_label
@@ -125,6 +125,7 @@ def find_silences(ship: dict, track: list, coverage: set, now: datetime) -> list
                 'gap_duration_minutes': round(hours * 60),
                 'last_position': {'lat': round(a['latitude'], 4), 'lon': round(a['longitude'], 4)},
                 'last_speed_kn': a.get('speedOverGround'),
+                'last_course': a.get('courseOverGround'),
                 'reappeared_position': ({'lat': round(b['latitude'], 4), 'lon': round(b['longitude'], 4)}
                                         if b else None),
                 'moved_km': (round(distance_km(a['latitude'], a['longitude'], b['latitude'], b['longitude']), 1)
@@ -180,7 +181,7 @@ def main() -> int:
             ships.append({
                 'mmsi': mmsi, 'name': v.get('name') or 'Unknown', 'watch': watch,
                 'country': MMSI_COUNTRY_MAP.get(mmsi[:3], 'Unknown'), 'imo': v.get('imoNumber'),
-                'ship_type': get_ship_type(v.get('shipType') or 0),
+                'ship_type': get_ship_type(v.get('shipType') or 0), 'length_m': v.get('shipLength'),
                 'destination': v.get('destination'),
                 'sanction_sources': listing['sources'] if listing else None,
                 'last': {'lat': round(v['latitude'], 4), 'lon': round(v['longitude'], 4),
@@ -222,6 +223,11 @@ def main() -> int:
     }, indent=2))
 
     write_watch(ships, tracks, anomalies, now)
+
+    cases = case_store.load()
+    changed = case_store.update_from_events(cases, ships, anomalies, now)
+    case_store.save(cases)
+    print(f"Cases: {len(cases)} total, {changed} changes this run")
 
     print(f"Watched ships: {len(ships)}  |  dark events: {len(anomalies)}  -> {OUT.name}, {WATCH_OUT.name}")
     for a in anomalies:

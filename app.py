@@ -20,7 +20,7 @@ def index():
     return send_file(PAGE)
 
 
-@app.route('/<any("watch.json", "radar.json"):name>')
+@app.route('/<any("watch.json", "cases.json"):name>')
 def data(name):
     upstream = requests.get(f'{PAGES}/{name}', timeout=15)
     return Response(upstream.content, status=upstream.status_code, mimetype='application/json',

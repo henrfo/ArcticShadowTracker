@@ -1,0 +1,119 @@
+#!/usr/bin/env python3
+"""
+Tell the owner about cases: one GitHub issue per case (you get GitHub's email).
+
+    case opened      -> new issue with what, when, where
+    radar verdict    -> comment
+    ship back / lost -> comment + close
+
+Progress is remembered in each case's 'notified' field, so nothing is sent twice.
+Needs the `gh` CLI with GH_TOKEN (GitHub Actions: secrets.GITHUB_TOKEN, issues: write).
+Use --dry-run to print instead of posting.
+"""
+
+import os
+import subprocess
+import sys
+from datetime import datetime
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from src import cases as case_store
+
+REPO = os.getenv('GITHUB_REPOSITORY', 'henrfo/ArcticShadowTracker')
+PAGE = 'https://henrfo.github.io/ArcticShadowTracker/'
+LABELS = {'sanctioned': 'sanctioned / shadow fleet', 'russia': 'Russian', 'china': 'Chinese',
+          'shadow_flag_tanker': 'tanker under a shadow-fleet flag'}
+DRY = '--dry-run' in sys.argv
+SOURCES = {'us_': 'US', 'eu_': 'EU', 'gb_': 'UK', 'ua_': 'Ukraine', 'ch_': 'Switzerland', 'ca_': 'Canada',
+           'au_': 'Australia', 'nz_': 'New Zealand', 'jp_': 'Japan', 'fr_': 'France', 'be_': 'Belgium'}
+
+
+def sources(s: str) -> str:
+    names = {n for d in (s or '').split(';') for p, n in SOURCES.items() if d.startswith(p)}
+    return ', '.join(sorted(names)) or 'shadow-fleet list'
+
+
+def when(iso: str) -> str:
+    return datetime.fromisoformat(iso.replace('Z', '+00:00')).strftime('%d %b %H:%M UTC')
+
+
+def place(lat, lon) -> str:
+    return f"[{lat:.3f}°N {lon:.3f}°E](https://www.openstreetmap.org/?mlat={lat}&mlon={lon}#map=9/{lat}/{lon})"
+
+
+def gh(*args) -> str:
+    if DRY:
+        print('gh', *args[:2], '|', ' '.join(str(a) for a in args[2:])[:300].replace('\n', ' / '))
+        return 'https://github.com/x/y/issues/0'
+    return subprocess.run(['gh', *args, '--repo', REPO], check=True, capture_output=True, text=True).stdout.strip()
+
+
+def opened_text(c: dict) -> tuple:
+    title = f"{c['name']} went dark ({LABELS.get(c['watch'], c['watch'])})"
+    last = c['last']
+    body = '\n'.join([
+        f"**{c['name']}** ({c.get('ship_type') or 'ship'}, {c['country']} flag) stopped transmitting AIS at "
+        f"**{when(c['since'])}**, while Norwegian coast stations should still have heard it.",
+        '',
+        f"- Last position: {place(last['lat'], last['lon'])}, {last.get('speed')} kn, course {last.get('course')}°",
+        f"- Destination (as broadcast): {c.get('destination') or 'none'}",
+        f"- IMO {c.get('imo') or '?'} · MMSI {c['mmsi']}" + (f" · sanctioned/listed by: {sources(c['sanction_sources'])}" if c.get('sanction_sources') else ''),
+        '',
+        "Satellite radar images taken during the silence will be checked automatically and reported here.",
+        f"Map: {PAGE}",
+    ])
+    return title, body
+
+
+def radar_text(c: dict, r: dict) -> str:
+    t = when(r['time'])
+    others = r.get('other_ships_with_ais', 0)
+    if r['verdict'] == 'found':
+        e = r['echo']
+        return (f"🛰️ **Radar {t}: something is there.** A ~{e['length_m']} m echo with no AIS, "
+                f"{e['km_from_expected']} km from where {c['name']} should be ({place(e['lat'], e['lon'])}). "
+                f"{others} other ship{'s were' if others != 1 else ' was'} transmitting in the image and {'are' if others != 1 else 'is'} excluded. "
+                f"Likely {c['name']} with its transponder off.")
+    if r['verdict'] == 'not_found':
+        return (f"🛰️ Radar {t}: no unidentified ship-sized echo within {r['radius_km']:.0f} km of where "
+                f"{c['name']} should be ({place(r['expected']['lat'], r['expected']['lon'])}).")
+    return f"🛰️ Radar {t}: the image doesn't cover where {c['name']} should be."
+
+
+def closed_text(c: dict) -> str:
+    if c['status'] == 'back':
+        hours = (datetime.fromisoformat(c['back']['time'].replace('Z', '+00:00'))
+                 - datetime.fromisoformat(c['since'].replace('Z', '+00:00'))).total_seconds() / 3600
+        return (f"📡 Back on AIS at {when(c['back']['time'])} after **{hours:.1f} h** of silence, "
+                f"{c['moved_km']} km from where it went quiet ({place(c['back']['lat'], c['back']['lon'])}).")
+    return f"No AIS from {c['name']} for {case_store.LOST_AFTER_DAYS} days. Closing; it may have left the area dark."
+
+
+def main() -> int:
+    cases = case_store.load()
+    sent = 0
+    for c in cases:
+        n = c['notified']
+        if not n['opened']:
+            title, body = opened_text(c)
+            c['issue'] = int(gh('issue', 'create', '--title', title, '--body', body).rsplit('/', 1)[-1])
+            n['opened'] = True
+            sent += 1
+        for r in c['radar'][n['radar']:]:
+            gh('issue', 'comment', str(c['issue']), '--body', radar_text(c, r))
+            sent += 1
+        n['radar'] = len(c['radar'])
+        if c['status'] in ('back', 'lost') and not n['closed']:
+            gh('issue', 'comment', str(c['issue']), '--body', closed_text(c))
+            gh('issue', 'close', str(c['issue']))
+            n['closed'] = True
+            sent += 1
+        if not DRY:
+            case_store.save(cases)       # after every case, so a failure mid-way doesn't resend
+    print(f"{sent} notifications{' (dry run)' if DRY else ''}")
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

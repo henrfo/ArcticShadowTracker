@@ -1,67 +1,57 @@
-name: Satellite Imagery Monitor
+name: Radar investigation
+
+# For every open case (a watched ship that went dark), check Sentinel-1 radar images
+# taken during the silence: is the ship still there with its AIS off?
+# Does nothing (and uses no satellite quota) when there are no open cases.
 
 on:
   schedule:
-    - cron: '0 0 * * *'   # Daily at midnight UTC (SAR imagery updates less frequently than AIS)
-  workflow_dispatch:       # Manual trigger for testing
+    - cron: '20 */6 * * *'   # every 6 h: new radar images become available a few hours after acquisition
+  workflow_dispatch:
+
+concurrency:
+  group: cases               # never run alongside the AIS job: both update data/cases.json
+  cancel-in-progress: false
 
 permissions:
   contents: write
+  issues: write
 
 jobs:
-  collect-satellite:
+  investigate:
     runs-on: ubuntu-latest
-    timeout-minutes: 30  # Satellite imagery can take longer
-
+    timeout-minutes: 30
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
         with:
-          fetch-depth: 1  # Shallow — gh-pages history isn't needed here.
-                          # Avoids the 20-min hang we hit on arctic_monitor.yml.
+          fetch-depth: 1
 
-      - name: Setup Python 3.12
-        uses: actions/setup-python@v5
+      - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
           cache: 'pip'
 
-      - name: Install dependencies
-        run: |
-          pip install --upgrade pip
-          pip install -r requirements.txt
+      - run: pip install -r requirements.txt
 
-      - name: Collect Sentinel-1 SAR imagery
-        id: collect
+      - name: Check radar images for open cases
         env:
           SENTINEL_CLIENT_ID: ${{ secrets.SENTINEL_CLIENT_ID }}
           SENTINEL_CLIENT_SECRET: ${{ secrets.SENTINEL_CLIENT_SECRET }}
-        run: |
-          python scripts/collect_satellite.py
-
-      - name: Detect vessels via CFAR
-        run: |
-          python scripts/detect_vessels_cfar.py
-
-      - name: Match radar detections with AIS (BarentsWatch positions at image time)
-        env:
           BARENTSWATCH_CLIENT_SECRET: ${{ secrets.BARENTSWATCH_CLIENT_SECRET }}
-        run: |
-          python scripts/correlate_detections.py
+        run: python scripts/investigate.py
 
-      - name: Publish radar pictures (branch radar-images, last 7 days, no history)
+      - name: Publish radar pictures (branch radar-images, replaced each run, no history)
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -e
+          ls data/radar_png/*.png >/dev/null 2>&1 || { echo "no new pictures"; exit 0; }
           mkdir -p /tmp/ri
-          # Start from the pictures already published, add today's, keep only those radar.json lists
           if git fetch --depth=1 origin radar-images 2>/dev/null; then git archive FETCH_HEAD | tar -x -C /tmp/ri; fi
-          cp data/satellite_imagery/radar_png/*.png /tmp/ri/ 2>/dev/null || true
+          cp data/radar_png/*.png /tmp/ri/
           python - <<'EOF'
           import json, os
-          passes = json.load(open('data/satellite_imagery/radar.json'))['passes']
-          keep = {os.path.basename(p['image']) for p in passes if p.get('image')}
+          keep = {r['image'] for c in json.load(open('data/cases.json'))['cases'] for r in c['radar'] if r.get('image')}
           for f in os.listdir('/tmp/ri'):
               if f not in keep:
                   os.remove(os.path.join('/tmp/ri', f))
@@ -71,53 +61,20 @@ jobs:
           git init -q -b radar-images
           git add -A
           git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
-              commit -qm "Radar pictures $(date -u '+%Y-%m-%d %H:%M UTC')" || exit 0
+              commit -qm "Radar pictures $(date -u '+%Y-%m-%d %H:%M UTC')"
           git push -qf "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git" radar-images
 
-      - name: Show metadata on failure for quick debugging
-        if: failure()
-        run: |
-          echo "=== satellite pipeline FAILED ==="
-          if [ -f data/satellite_imagery/metadata.json ]; then
-            echo "Last metadata.json on disk:"
-            cat data/satellite_imagery/metadata.json
-          else
-            echo "No metadata.json present"
-          fi
-          echo "=== Tile directory ==="
-          ls -la data/satellite_imagery/tiles/ 2>/dev/null || echo "(no tiles dir)"
-          echo "=== Detections (if any) ==="
-          if [ -f data/satellite_imagery/detections.json ]; then
-            head -50 data/satellite_imagery/detections.json
-          fi
+      - name: Notify (GitHub issue per case)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python scripts/notify.py
 
-      - name: Commit radar results (small JSON only)
+      - name: Save cases
         run: |
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git config user.name "github-actions[bot]"
-
-          echo "=== Thumbnails directory contents ==="
-          ls -la data/satellite_imagery/thumbnails/ 2>&1 || echo "(dir does not exist)"
-          echo ""
-
-          # Small JSON only: no images (TIFFs and thumbnails are not committed;
-          # images in git history are what made this repo huge).
-          git add data/satellite_imagery/metadata.json
-          if [ -f data/satellite_imagery/detections.json ]; then
-            git add data/satellite_imagery/detections.json
-          fi
-          if [ -f data/satellite_imagery/radar.json ]; then
-            git add data/satellite_imagery/radar.json
-          fi
-
-          echo ""
-          echo "=== Staged changes ==="
-          git diff --staged --stat
-
-          if git diff --staged --quiet; then
-            echo "No changes to satellite metadata or thumbnails"
-          else
-            git commit -m "Satellite imagery update $(date -u '+%Y-%m-%d %H:%M UTC')"
-            git pull --rebase --autostash origin main
-            git push
-          fi
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/cases.json 2>/dev/null || true
+          if git diff --staged --quiet; then echo "no changes"; exit 0; fi
+          git commit -m "Radar investigation $(date -u '+%Y-%m-%d %H:%M UTC')"
+          git pull --rebase --autostash origin main
+          git push

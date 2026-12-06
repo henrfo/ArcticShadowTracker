@@ -1,8 +1,8 @@
 name: Arctic AIS Monitor
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: false  # Allow scheduled runs to queue properly
+  group: cases               # never run alongside the radar job: both update data/cases.json
+  cancel-in-progress: false
 
 on:
   schedule:
@@ -15,7 +15,8 @@ jobs:
     timeout-minutes: 20  # Prevent indefinite hangs
 
     permissions:
-      contents: write  # Allow pushing changes back to repo
+      contents: write  # save data/cases.json
+      issues: write    # one issue per case (scripts/notify.py)
 
     steps:
       - name: Checkout repository
@@ -40,12 +41,26 @@ jobs:
         run: |
           python scripts/suspicious_activity_detection/detect_anomalies.py
 
-      - name: Prepare the site (page + its two data files, ~75 KB)
+      - name: Notify (GitHub issue per case)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python scripts/notify.py
+
+      - name: Save cases
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/cases.json
+          if git diff --staged --quiet; then echo "no changes"; exit 0; fi
+          git commit -m "Cases update $(date -u '+%Y-%m-%d %H:%M UTC')"
+          git pull --rebase --autostash origin main
+          git push
+
+      - name: Prepare the site (page + its two data files)
         run: |
           rm -rf site && mkdir site
           cp web/index.html site/index.html
-          cp data/watch.json site/watch.json
-          cp data/satellite_imagery/radar.json site/radar.json 2>/dev/null || echo "no radar.json yet"
+          cp data/watch.json data/cases.json site/
 
       - name: Deploy to GitHub Pages
         uses: peaceiris/actions-gh-pages@v3

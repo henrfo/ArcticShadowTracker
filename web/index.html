@@ -8,61 +8,43 @@
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <style>
   :root { --bg:#141414; --fg:#e8e8e8; --muted:#8d8d8d; --line:#2a2a2a; --panel:#1b1b1b;
-          --dark:#ff5d5d; --radar:#4fc3f7; --sanctioned:#e5534b; --russia:#f0883e; --china:#e3b341;
-          --shadow_flag_tanker:#a371f7; }
+          --alert:#ff5d5d; --ok:#3fb950; --radar:#4fc3f7;
+          --sanctioned:#e5534b; --russia:#f0883e; --china:#e3b341; --shadow_flag_tanker:#a371f7; }
   * { box-sizing:border-box; }
-  body { margin:0; background:var(--bg); color:var(--fg);
-         font:15px/1.5 -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif; }
-  header { display:flex; justify-content:space-between; align-items:flex-start; padding:28px 40px 18px; }
-  h1 { margin:0; font-size:26px; font-weight:700; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+  header { display:flex; justify-content:space-between; align-items:flex-start; padding:26px 36px 16px; }
+  h1 { margin:0; font-size:24px; font-weight:700; }
   h1 a { color:inherit; text-decoration:none; display:flex; align-items:center; gap:12px; }
   .status { width:11px; height:11px; border-radius:50%; background:var(--muted); }
-  .sub { color:var(--muted); margin-top:6px; }
-  nav a { color:var(--muted); text-decoration:none; margin-left:24px; cursor:pointer; }
-  nav a:hover { color:var(--fg); }
-  main { display:grid; grid-template-columns:430px 1fr; height:calc(100vh - 110px); border-top:1px solid var(--line); }
-  #side { display:flex; flex-direction:column; min-height:0; }
-  .chips { display:flex; flex-wrap:wrap; gap:6px; padding:16px 24px 12px 40px; border-bottom:1px solid var(--line); }
-  .chip { display:flex; align-items:center; gap:6px; padding:4px 10px; border:1px solid var(--line); border-radius:4px;
-          background:none; color:var(--fg); font:inherit; font-size:13px; cursor:pointer; }
-  .chip:hover { border-color:#555; }
-  .chip.on { background:var(--fg); color:var(--bg); border-color:var(--fg); }
-  .chip .n { color:var(--muted); } .chip.on .n { color:#555; }
-  #list { overflow-y:auto; padding:0 24px 40px 40px; flex:1; }
+  .sub { color:var(--muted); margin-top:4px; }
+  nav a { color:var(--muted); cursor:pointer; } nav a:hover { color:var(--fg); }
+  main { display:grid; grid-template-columns:440px 1fr; height:calc(100vh - 98px); border-top:1px solid var(--line); }
+  #list { overflow-y:auto; padding:0 24px 40px 36px; }
   #map { height:100%; background:var(--panel); }
   h2 { font-size:12px; font-weight:600; letter-spacing:.12em; text-transform:uppercase; color:var(--muted);
-       margin:26px 0 0; padding-bottom:8px; border-bottom:1px solid var(--line); }
-  .row { display:grid; grid-template-columns:14px 1fr auto; gap:10px; padding:10px 8px; margin:0 -8px;
-         border-bottom:1px solid var(--line); cursor:pointer; border-radius:4px; }
-  .row:hover { background:#1c1c1c; }
-  .row.active { background:#232323; box-shadow:inset 3px 0 0 var(--fg); }
-  .dot { width:9px; height:9px; border-radius:50%; margin-top:7px; }
-  .square { width:9px; height:9px; margin-top:7px; border:2px solid var(--dark); }
+       margin:24px 0 0; padding-bottom:8px; border-bottom:1px solid var(--line); }
+  .row { padding:12px 8px; margin:0 -8px; border-bottom:1px solid var(--line); cursor:pointer; border-radius:4px; }
+  .row:hover { background:#1c1c1c; } .row.active { background:#232323; box-shadow:inset 3px 0 0 var(--fg); }
+  .head { display:flex; align-items:center; gap:8px; }
+  .dot { width:9px; height:9px; border-radius:50%; flex:none; }
   .name { font-weight:600; }
-  .why { color:var(--muted); font-size:13px; }
-  .alert { color:var(--dark); font-size:13px; }
-  .ok { color:var(--radar); }
-  .dest { color:var(--muted); font-size:12px; text-align:right; max-width:120px; overflow-wrap:anywhere; }
-  .empty { color:var(--muted); font-size:13px; padding:10px 0; }
-  /* ship markers: heading arrow + name label (labels only when zoomed in) */
-  .ship { position:relative; }
+  .pill { font-size:11px; font-weight:600; padding:1px 7px; border-radius:10px; margin-left:auto; white-space:nowrap; }
+  .pill.dark { background:var(--alert); color:#000; } .pill.back { background:#333; color:#ccc; } .pill.lost { background:#333; color:var(--alert); }
+  .line { color:var(--muted); font-size:13px; margin-left:17px; }
+  .radar { font-size:13px; margin-left:17px; color:var(--muted); }
+  .radar.found { color:var(--fg); } .radar.found b { color:var(--alert); }
+  .dest { color:var(--muted); font-size:12px; margin-left:auto; max-width:130px; text-align:right; overflow-wrap:anywhere; }
+  .empty { color:var(--muted); font-size:14px; padding:14px 0; line-height:1.6; }
   .ship svg { display:block; filter:drop-shadow(0 0 2px #000); }
-  .ship .lbl { position:absolute; left:18px; top:0; white-space:nowrap; font-size:11px; color:#ddd;
-               text-shadow:0 0 3px #000, 0 0 3px #000; display:none; }
-  .labels .ship .lbl { display:block; }
-  .ship.sel svg { transform-origin:center; filter:drop-shadow(0 0 6px #fff); }
-  .noais { width:14px; height:14px; border:2px solid var(--dark); background:rgba(255,93,93,.25); }
+  .tag { color:var(--fg); font-size:11px; white-space:nowrap; text-shadow:0 0 3px #000, 0 0 3px #000; }
   .leaflet-tooltip { background:var(--panel); color:var(--fg); border:1px solid var(--line); }
-  dialog { background:var(--panel); color:var(--fg); border:1px solid var(--line); border-radius:8px;
-           max-width:560px; padding:28px 32px; }
+  dialog { background:var(--panel); color:var(--fg); border:1px solid var(--line); border-radius:8px; max-width:560px; padding:26px 30px; }
   dialog::backdrop { background:rgba(0,0,0,.6); }
-  dialog h3 { margin-top:0; } dialog li { margin-bottom:8px; color:#cfcfcf; }
-  dialog a { color:var(--fg); } dialog button { background:none; border:1px solid var(--line); color:var(--fg);
-           padding:6px 14px; border-radius:4px; cursor:pointer; float:right; }
+  dialog h3 { margin-top:0; } dialog li { margin-bottom:8px; color:#cfcfcf; } dialog a { color:var(--fg); }
+  dialog button { background:none; border:1px solid var(--line); color:var(--fg); padding:6px 14px; border-radius:4px; cursor:pointer; float:right; }
   @media (max-width: 800px) {
-    header { padding:18px 20px; } nav a { margin-left:14px; }
-    main { grid-template-columns:1fr; height:auto; }
-    #map { height:55vh; order:-1; } .chips { padding:12px 20px; } #list { padding:0 20px 40px; }
+    header { padding:16px 18px; } main { grid-template-columns:1fr; height:auto; }
+    #map { height:55vh; order:-1; } #list { padding:0 18px 40px; }
   }
 </style>
 </head>
@@ -70,225 +52,180 @@
 <header>
   <div>
     <h1><a href="./" title="Reload with the latest data"><span class="status" id="status"></span>Arctic Shadow Tracker</a></h1>
-    <div class="sub">Russian, Chinese and shadow-fleet ships off Norway, and the ones that switch AIS off. <span id="updated"></span></div>
+    <div class="sub">Watches Russian, Chinese and shadow-fleet ships off Norway and investigates the ones that switch AIS off. <span id="updated"></span></div>
   </div>
   <nav><a id="about-link">About</a></nav>
 </header>
 <main>
-  <div id="side"><div class="chips" id="chips"></div><div id="list"></div></div>
+  <div id="list"></div>
   <div id="map"></div>
 </main>
 
 <dialog id="about">
   <button onclick="this.closest('dialog').close()">Close</button>
   <h3>About</h3>
-  <p>Arctic Shadow Tracker shows which Russian, Chinese and shadow-fleet ships are off the Norwegian
-     coast right now, and flags the ones that switch off their AIS transponder to hide.</p>
+  <p>Arctic Shadow Tracker watches Russian, Chinese and shadow-fleet ships off the Norwegian coast. When one
+     switches off its AIS transponder, it opens a case and checks satellite radar images taken during the
+     silence to see whether the ship is still there.</p>
   <ul>
     <li><b>Which ships:</b> vessels on sanctions and shadow-fleet lists (matched by IMO number),
         Russian- and Chinese-flagged ships, and tankers under flags typical of the shadow fleet.</li>
-    <li><b>AIS off:</b> a ship counts as dark when it stops transmitting while Norwegian coast stations
-        should still hear it. Ships that simply sail out of range are not flagged.</li>
-    <li><b>Radar:</b> Sentinel-1 satellite radar images (Copernicus) are checked against AIS positions at the
-        moment of each image. Ships show up as bright dots. A large, bright object with no AIS nearby is listed
-        as "on radar, no AIS". Near the edge of Norwegian AIS coverage this can also be a ship whose AIS we
-        simply don't receive.</li>
+    <li><b>Going dark:</b> AIS silent for over 3 hours while Norwegian coast stations should still hear the ship.
+        Ships that simply sail out of range are not counted.</li>
+    <li><b>Radar check:</b> for each Sentinel-1 image taken during the silence, the expected position is estimated
+        (between where the ship went silent and where it reappeared, or projected from its last speed and course).
+        Echoes of other ships that were transmitting are removed; a remaining ship-sized echo near the expected
+        spot is reported as "something is there".</li>
     <li><b>Data:</b> AIS from <a href="https://www.barentswatch.no/">BarentsWatch</a> / Norwegian Coastal
         Administration (NLOD). Sanctions data from <a href="https://www.opensanctions.org/">OpenSanctions</a>
-        (CC BY-NC 4.0). Radar: Copernicus Sentinel-1 (ESA). Map tiles © Esri. Updated several times a day;
-        positions are as broadcast by the ships.</li>
+        (CC BY-NC 4.0). Radar: Copernicus Sentinel-1 (ESA). Map tiles © Esri.</li>
   </ul>
   <p><a href="https://github.com/henrfo/ArcticShadowTracker">Source on GitHub</a><br>Made by .</p>
 </dialog>
 
 <script>
-const GROUPS = [            // list order; each is also a filter chip
-  ['dark', 'AIS off'], ['radar', 'Radar'], ['sanctioned', 'Sanctioned'],
-  ['russia', 'Russia'], ['china', 'China'], ['shadow_flag_tanker', 'Shadow-flag tankers'] ];
-const TITLES = { dark: 'AIS off · last 48 h', radar: 'Satellite radar · last 7 days',
-  sanctioned: 'Sanctioned / shadow fleet', russia: 'Russia', china: 'China',
-  shadow_flag_tanker: 'Tankers under shadow-fleet flags' };
-const SOURCES = { us_: 'US', eu_: 'EU', gb_: 'UK', ua_: 'Ukraine', ch_: 'Switzerland', ca_: 'Canada',
-                  au_: 'Australia', nz_: 'New Zealand', jp_: 'Japan', fr_: 'France', be_: 'Belgium' };
+const IMAGES = location.hostname === 'localhost' ? 'radar/'   // local preview
+                                                  : 'https://raw.githubusercontent.com/henrfo/ArcticShadowTracker/radar-images/';
+const LABEL = { sanctioned: 'Sanctioned', russia: 'Russian', china: 'Chinese', shadow_flag_tanker: 'Shadow-flag tanker' };
+const ORDER = ['sanctioned', 'shadow_flag_tanker', 'russia', 'china'];
+const SOURCES = { us_: 'US', eu_: 'EU', gb_: 'UK', ua_: 'Ukraine', ch_: 'Switzerland', ca_: 'Canada' };
 const css = v => getComputedStyle(document.documentElement).getPropertyValue('--' + v).trim();
 const $ = id => document.getElementById(id);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
-
+const esc = t => String(t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const when = iso => { const d = new Date(iso); return `${d.getUTCDate()} ${d.toUTCString().slice(8, 11)} ${d.toISOString().slice(11, 16)} UTC`; };
+const hours = (a, b) => ((new Date(b) - new Date(a)) / 3600e3).toFixed(1);
 function ago(iso) {
-  const min = (Date.now() - new Date(iso)) / 60000;
-  return min < 60 ? `${Math.round(min)} min ago` : min < 2880 ? `${Math.round(min / 60)} h ago` : `${Math.round(min / 1440)} days ago`;
+  const m = (Date.now() - new Date(iso)) / 60000;
+  return m < 60 ? `${Math.round(m)} min ago` : m < 2880 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} days ago`;
 }
-const hhmm = iso => new Date(iso).toISOString().slice(11, 16) + ' UTC';
-function sources(s) {
-  const names = new Set((s || '').split(';').map(d => Object.entries(SOURCES).find(([p]) => d.startsWith(p)))
-                                   .filter(Boolean).map(([, n]) => n));
-  return names.size ? `sanctioned (${[...names].join(', ')})` : 'on shadow-fleet list';
+function sanctionedBy(s) {
+  const n = new Set((s || '').split(';').map(d => Object.entries(SOURCES).find(([p]) => d.startsWith(p))).filter(Boolean).map(([, v]) => v));
+  return n.size ? `sanctioned (${[...n].join(', ')})` : 'on shadow-fleet list';
 }
 
 // ---------- map ----------
-const map = L.map('map', { worldCopyJump: true, zoomSnap: 0.5 });
+const map = L.map('map', { zoomSnap: 0.5 });
 L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}',
             { attribution: 'Tiles © Esri · Radar © ESA Copernicus', maxZoom: 16 }).addTo(map);
-map.fitBounds([[58, 3], [72, 32]]);                       // Norwegian waters
-const toggleLabels = () => $('map').classList.toggle('labels', map.getZoom() >= 7);
-map.on('zoomend', toggleLabels);
+map.fitBounds([[58, 3], [72, 32]]);
+const shipsLayer = L.layerGroup().addTo(map);
+const evidence = L.layerGroup().addTo(map);      // what's shown for the selected case
+let active = null;
 
-const layers = Object.fromEntries(GROUPS.map(([g]) => [g, L.layerGroup().addTo(map)]));
-const radarImages = L.layerGroup().addTo(map);           // under the ships
-const items = [];                                         // {group, row, marker, track}
-let selected = null;
-
-const esc = t => String(t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-
-function arrow(color, course, moving, name) {   // heading arrow when moving, dot when still
-  const shape = moving ? `<path d="M0,-8 L5.5,7 L0,3.5 L-5.5,7 Z" fill="${color}" stroke="#111" stroke-width="1"/>`
-                       : `<circle r="4.5" fill="${color}" stroke="#111" stroke-width="1"/>`;
-  const html = `<div class="ship"><svg width="18" height="18" viewBox="-9 -9 18 18"
-      style="transform:rotate(${moving ? Number(course) || 0 : 0}deg)">${shape}</svg><span class="lbl">${esc(name)}</span></div>`;
-  return L.divIcon({ html, className: '', iconSize: [18, 18], iconAnchor: [9, 9] });
+function arrow(color, course, moving) {
+  const shape = moving ? `<path d="M0,-8 L5.5,7 L0,3.5 L-5.5,7 Z" fill="${color}" stroke="#111"/>` : `<circle r="4.5" fill="${color}" stroke="#111"/>`;
+  return L.divIcon({ className: 'ship', iconSize: [18, 18], iconAnchor: [9, 9],
+    html: `<svg width="18" height="18" viewBox="-9 -9 18 18" style="transform:rotate(${moving ? Number(course) || 0 : 0}deg)">${shape}</svg>` });
 }
+const tag = (latlng, text, color) => L.marker(latlng, { interactive: false, icon: L.divIcon({ className: '', iconSize: [0, 0],
+  html: `<div class="tag" style="transform:translate(12px,-8px);color:${color || ''}">${esc(text)}</div>` }) });
 
-function select(item) {
-  if (selected) {
-    selected.row.classList.remove('active');
-    selected.marker?.getElement()?.querySelector('.ship')?.classList.remove('sel');
+function activate(row, show) {
+  active?.classList.remove('active');
+  active = row; row?.classList.add('active');
+  evidence.clearLayers();
+  if (show) show();
+}
+map.on('click', () => activate(null));
+
+function showCase(c) {
+  const pts = [[c.last.lat, c.last.lon]];
+  L.circleMarker(pts[0], { radius: 10, color: css('alert'), weight: 2, fill: false }).addTo(evidence);
+  tag(pts[0], `went silent ${when(c.since)}`, css('alert')).addTo(evidence);
+  if (c.back) {
+    const b = [c.back.lat, c.back.lon]; pts.push(b);
+    L.polyline([pts[0], b], { color: '#aaa', weight: 1.5, dashArray: '4 6' }).addTo(evidence);
+    L.circleMarker(b, { radius: 10, color: css('ok'), weight: 2, fill: false }).addTo(evidence);
+    tag(b, `back ${when(c.back.time)}`, css('ok')).addTo(evidence);
   }
-  items.forEach(i => i.track?.setStyle({ opacity: item ? .12 : .35, weight: 1.5 }));
-  selected = item;
-  if (!item) return;
-  item.row.classList.add('active');
-  item.row.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-  item.track?.setStyle({ opacity: .95, weight: 3 });
-  item.marker?.getElement()?.querySelector('.ship')?.classList.add('sel');
-  if (item.bounds) map.fitBounds(item.bounds, { padding: [40, 40] });
-  else map.setView(item.marker.getLatLng(), Math.max(map.getZoom(), 8));
-  item.marker?.openTooltip?.();
+  c.radar.forEach(r => {
+    const [x0, y0, x1, y1] = r.bbox;
+    if (r.image) L.imageOverlay(IMAGES + r.image, [[y0, x0], [y1, x1]], { opacity: .9 }).addTo(evidence);
+    const exp = [r.expected.lat, r.expected.lon]; pts.push(exp);
+    L.circle(exp, { radius: r.radius_km * 1000, color: css('radar'), weight: 1, dashArray: '3 5', fill: false }).addTo(evidence);
+    tag(exp, `expected at radar ${when(r.time)}`, css('radar')).addTo(evidence);
+    if (r.echo) {
+      const e = [r.echo.lat, r.echo.lon]; pts.push(e);
+      L.circleMarker(e, { radius: 7, color: css('alert'), weight: 3, fill: false }).addTo(evidence);
+      tag(e, `~${r.echo.length_m} m echo, no AIS`, css('alert')).addTo(evidence);
+    }
+  });
+  map.fitBounds(L.latLngBounds(pts).pad(0.4), { maxZoom: 10 });
 }
-map.on('click', () => select(null));
 
 // ---------- list ----------
-function row(group, dotColor, name, lines, dest, square) {
+function caseRow(c) {
   const r = el('div', 'row');
-  r.dataset.group = group;
-  const mark = el('span', square ? 'square' : 'dot');
-  if (!square) mark.style.background = dotColor;
-  const mid = el('div');
-  mid.appendChild(el('div', 'name', name));                      // textContent: AIS names are untrusted
-  lines.forEach(([cls, text]) => mid.appendChild(el('div', cls, text)));
-  r.append(mark, mid, el('div', 'dest', dest || ''));
+  const head = el('div', 'head');
+  const dot = el('span', 'dot'); dot.style.background = css(c.watch);
+  const status = c.status === 'dark' ? ['dark', `dark ${ago(c.since).replace(' ago', '')}`]
+               : c.status === 'back' ? ['back', `back after ${hours(c.since, c.back.time)} h`] : ['lost', 'not heard again'];
+  head.append(dot, el('span', 'name', c.name), el('span', 'pill ' + status[0], status[1]));
+  r.appendChild(head);
+  const who = [LABEL[c.watch], c.ship_type && c.ship_type.split(',')[0].toLowerCase(), `${c.country} flag`].filter(Boolean).join(' ');
+  r.appendChild(el('div', 'line', `${who}${c.watch === 'sanctioned' ? ', ' + sanctionedBy(c.sanction_sources) : ''}`));
+  r.appendChild(el('div', 'line', `AIS off from ${when(c.since)}` + (c.back ? `, moved ${c.moved_km} km before reappearing` : '')));
+  if (!c.radar.length) r.appendChild(el('div', 'radar', '🛰 waiting for a radar image taken during the silence'));
+  c.radar.forEach(x => {
+    const line = el('div', 'radar ' + x.verdict);
+    if (x.verdict === 'found') {
+      line.append(`🛰 Radar ${when(x.time)}: `); line.appendChild(el('b', null, 'something is there'));
+      line.append(` (~${x.echo.length_m} m echo, ${x.echo.km_from_expected} km from expected, no AIS)`);
+    } else line.textContent = x.verdict === 'not_found'
+      ? `🛰 Radar ${when(x.time)}: nothing ship-sized within ${Math.round(x.radius_km)} km of expected position`
+      : `🛰 Radar ${when(x.time)}: image doesn't cover the expected position`;
+    r.appendChild(line);
+  });
+  r.onclick = () => activate(r, () => showCase(c));
   return r;
 }
 
-function render(data, radar) {
-  const fresh = Date.now() - new Date(data.updated) < 3 * 3600e3;
-  $('status').style.background = fresh ? '#3fb950' : '#d29922';
-  $('updated').textContent = `Updated ${ago(data.updated)}.`;
-
-  const seenOnRadar = {};
-  const passes = (radar?.passes || []).slice().sort((a, b) => b.time.localeCompare(a.time));
-  passes.forEach(p => p.watched.forEach(w => { if (w.seen && !(seenOnRadar[w.mmsi] > p.time)) seenOnRadar[w.mmsi] = p.time; }));
-
-  const sections = Object.fromEntries(GROUPS.map(([g]) => [g, []]));
-
-  // ships
-  data.ships.forEach(s => {
-    const group = s.dark ? 'dark' : s.watch;
-    const color = css(s.watch);
-    const pos = s.dark ? [s.dark.last.lat, s.dark.last.lon] : [s.last.lat, s.last.lon];
-    const moving = (s.last.speed || 0) >= 1;
-    const why = [s.ship_type.split(',')[0], `${s.country} flag`];
-    if (s.watch === 'sanctioned') why.push(sources(s.sanction_sources));
-    if (s.last.speed != null) why.push(`${Math.round(s.last.speed)} kn`);
-    const lines = [['why', why.join(' · ')]];
-    if (s.dark) lines.push(['alert', s.dark.now ? `AIS off for ${s.dark.hours} h, last heard ${ago(s.dark.since)}`
-                                                : `AIS was off ${s.dark.hours} h, ${ago(s.dark.since)}`]);
-    else if (Date.now() - new Date(s.last.time) > 2 * 3600e3) lines.push(['why', `last heard ${ago(s.last.time)}`]);
-    if (seenOnRadar[s.mmsi]) lines.push(['why ok', `✓ seen on satellite radar ${ago(seenOnRadar[s.mmsi])}`]);
-
-    const track = s.track.length > 1 ? L.polyline(s.track, { color, weight: 1.5, opacity: .35 }).addTo(layers[group]) : null;
-    if (s.dark) L.circleMarker(pos, { radius: 13, color: css('dark'), weight: 2, dashArray: '3 3', fill: false }).addTo(layers[group]);
-    const marker = L.marker(pos, { icon: arrow(color, s.last.course, moving && !s.dark, s.name) }).addTo(layers[group]);
-    const tip = el('div');
-    tip.append(el('b', null, s.name), el('br'), el('span', null, lines.map(l => l[1]).join(' · ')));
-    marker.bindTooltip(tip, { direction: 'top', offset: [0, -8] });
-    const item = { group, row: row(group, color, s.name, lines, s.destination), marker, track };
-    item.row.onclick = () => select(item);
-    marker.on('click', e => { L.DomEvent.stopPropagation(e); select(item); });
-    items.push(item); sections[group].push(item);
-  });
-
-  // satellite radar: pictures, outlines, objects with no AIS
-  passes.forEach(p => {
-    const [x0, y0, x1, y1] = p.bbox, bounds = [[y0, x0], [y1, x1]];
-    if (p.image) L.imageOverlay(p.image, bounds, { opacity: .9 }).addTo(radarImages);
-    const outline = L.rectangle(bounds, { color: css('radar'), weight: 1, opacity: .6, fill: false, dashArray: '2 4' }).addTo(layers.radar);
-    // where AIS said each watched ship was at the moment of the image: ring + name
-    p.watched.filter(w => w.lat != null).forEach(w => {
-      const html = `<div class="ship"><svg width="30" height="30" viewBox="-15 -15 30 30"><circle r="12" fill="none"
-        stroke="${css(w.watch)}" stroke-width="2"/></svg><span class="lbl" style="left:32px;top:6px">${esc(w.name)} · AIS ${hhmm(p.time)}</span></div>`;
-      L.marker([w.lat, w.lon], { icon: L.divIcon({ html, className: '', iconSize: [30, 30], iconAnchor: [15, 15] }), interactive: false })
-        .addTo(layers.radar);
-    });
-    const seen = p.watched.filter(w => w.seen).map(w => w.name);
-    const n = p.ais_ships, plural = (k, word) => `${k} ${word}${k === 1 ? '' : 's'}`;
-    const lines = [['why', `${plural(n, 'ship')} with AIS in the image · ${(p.matched === 1 ? '1 radar echo' : `${p.matched} radar echoes`)} matched to them`]];
-    if (seen.length) lines.push(['why ok', `✓ ${seen.join(', ')}`]);
-    if (p.dark.length) lines.push(['alert', `${p.dark.length} large object${p.dark.length > 1 ? 's' : ''} without AIS`]);
-    const item = { group: 'radar', row: row('radar', css('radar'), `Radar image ${hhmm(p.time)}, ${ago(p.time)}`, lines, ''),
-                   marker: outline, bounds };
-    item.row.onclick = () => select(item);
-    outline.on('click', e => { L.DomEvent.stopPropagation(e); select(item); });
-    items.push(item); sections.radar.push(item);
-    p.dark.forEach(d => {
-      const m = L.marker([d.lat, d.lon], { icon: L.divIcon({ className: 'noais', iconSize: [14, 14] }) })
-        .bindTooltip(`On radar ${hhmm(p.time)}, no AIS<br>~${d.length_m} m object`).addTo(layers.dark);
-      const it = { group: 'dark', row: row('dark', null, `Unidentified ~${d.length_m} m object`,
-                   [['alert', `On satellite radar ${hhmm(p.time)} (${ago(p.time)}), no AIS signal nearby`]], '', true), marker: m };
-      it.row.onclick = () => select(it);
-      m.on('click', e => { L.DomEvent.stopPropagation(e); select(it); });
-      items.push(it); sections.dark.push(it);
-    });
-  });
-
-  // list sections + chips
-  const list = $('list');
-  GROUPS.forEach(([g]) => {
-    if (!sections[g].length && g === 'shadow_flag_tanker') return;
-    const sec = el('section'); sec.dataset.group = g;
-    sec.appendChild(el('h2', null, `${TITLES[g]} (${sections[g].length})`));
-    if (!sections[g].length) sec.appendChild(el('div', 'empty', g === 'dark'
-      ? 'None right now. Every watched ship in coast-station range is transmitting.' : 'None in the last 7 days.'));
-    sections[g].forEach(i => sec.appendChild(i.row));
-    list.appendChild(sec);
-  });
-  const chips = $('chips');
-  const chip = (g, label, n, color) => {
-    const c = el('button', 'chip'); c.dataset.group = g;
-    if (color) { const d = el('span', 'dot'); d.style.cssText = `background:${color};margin:0;width:8px;height:8px`; c.appendChild(d); }
-    c.append(label, ' '); c.appendChild(el('span', 'n', String(n)));
-    c.onclick = () => filter(g);
-    chips.appendChild(c);
-  };
-  chip('all', 'All', data.ships.length);
-  GROUPS.forEach(([g, label]) => { if (sections[g].length || g !== 'shadow_flag_tanker')
-    chip(g, label, sections[g].length, g === 'dark' ? css('dark') : css(g)); });
-  filter('all');
-  toggleLabels();
+function shipRow(s, marker) {
+  const r = el('div', 'row');
+  const head = el('div', 'head');
+  const dot = el('span', 'dot'); dot.style.background = css(s.watch);
+  head.append(dot, el('span', 'name', s.name), el('span', 'dest', s.destination || ''));
+  r.appendChild(head);
+  const bits = [s.ship_type.split(',')[0], `${s.country} flag`];
+  if (s.watch === 'sanctioned') bits.push(sanctionedBy(s.sanction_sources));
+  if (s.last.speed != null) bits.push(`${Math.round(s.last.speed)} kn`);
+  if (Date.now() - new Date(s.last.time) > 2 * 3600e3) bits.push(`last heard ${ago(s.last.time)}`);
+  r.appendChild(el('div', 'line', bits.join(' · ')));
+  r.onclick = () => activate(r, () => { map.setView(marker.getLatLng(), 9); marker.openTooltip(); });
+  return r;
 }
 
-function filter(g) {
-  select(null);
-  document.querySelectorAll('.chip').forEach(c => c.classList.toggle('on', c.dataset.group === g));
-  document.querySelectorAll('#list section').forEach(s => s.hidden = g !== 'all' && s.dataset.group !== g);
-  // 'Radar' keeps every ship on the map: the point is to compare radar with AIS
-  GROUPS.forEach(([k]) => (g === 'all' || g === 'radar' || g === k) ? layers[k].addTo(map) : layers[k].remove());
-  (g === 'all' || g === 'radar' || g === 'dark') ? radarImages.addTo(map) : radarImages.remove();
+function render(watch, cases) {
+  $('status').style.background = Date.now() - new Date(watch.updated) < 3 * 3600e3 ? css('ok') : '#d29922';
+  $('updated').textContent = `AIS checked ${ago(watch.updated)}.`;
+  const list = $('list');
+
+  list.appendChild(el('h2', null, `Cases · ships that went dark (${cases.length})`));
+  if (!cases.length) list.appendChild(el('div', 'empty',
+    `No watched ship has switched off AIS yet. When one does, a case opens here, satellite radar images from the silence are checked automatically, and a GitHub issue is posted.`));
+  cases.forEach(c => list.appendChild(caseRow(c)));
+
+  const ships = watch.ships.slice().sort((a, b) => ORDER.indexOf(a.watch) - ORDER.indexOf(b.watch));
+  list.appendChild(el('h2', null, `Watching (${ships.length})`));
+  ships.forEach(s => {
+    const color = css(s.watch);
+    if (s.track.length > 1) L.polyline(s.track, { color, weight: 1.5, opacity: .3, interactive: false }).addTo(shipsLayer);
+    const m = L.marker([s.last.lat, s.last.lon], { icon: arrow(color, s.last.course, (s.last.speed || 0) >= 1) }).addTo(shipsLayer);
+    const tip = el('div'); tip.append(el('b', null, s.name), el('br'), el('span', null, `${LABEL[s.watch]} · ${s.ship_type.split(',')[0]} · ${s.country} flag`));
+    m.bindTooltip(tip, { direction: 'top', offset: [0, -8] });
+    const row = shipRow(s, m);
+    m.on('click', e => { L.DomEvent.stopPropagation(e); row.click(); row.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); });
+    list.appendChild(row);
+  });
+  cases.filter(c => c.status === 'dark').forEach(c =>
+    L.circleMarker([c.last.lat, c.last.lon], { radius: 10, color: css('alert'), weight: 2, dashArray: '3 3', fill: false }).addTo(shipsLayer));
 }
 
 const getJSON = url => fetch(url, { cache: 'no-store' }).then(r => r.ok ? r.json() : null).catch(() => null);
-Promise.all([getJSON('watch.json'), getJSON('radar.json')]).then(([data, radar]) => {
-  if (!data) throw new Error('no data');
-  render(data, radar);
+Promise.all([getJSON('watch.json'), getJSON('cases.json')]).then(([watch, cases]) => {
+  if (!watch) throw new Error('no data');
+  render(watch, cases?.cases || []);
 }).catch(() => { $('list').innerHTML = '<div class="empty">Could not load ship data.</div>'; });
 
 $('about-link').onclick = () => $('about').showModal();
