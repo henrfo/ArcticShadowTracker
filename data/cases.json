@@ -70,55 +70,11 @@
     "radar": 1,
     "closed": true
    },
-   "backtest": true
-  },
-  {
-   "id": "461000239-20261202T1813",
-   "mmsi": "461000239",
-   "imo": "9316127",
-   "name": "DISCOVERY",
-   "watch": "sanctioned",
-   "country": "Oman",
-   "ship_type": "Tanker",
-   "length_m": null,
-   "destination": null,
-   "sanction_sources": "ua_war_sanctions",
-   "since": "2026-12-02T18:13:49+00:00",
-   "last": {
-    "lat": 58.2693,
-    "lon": 4.3993,
-    "speed": 12.8,
-    "course": 306
-   },
-   "near": {
-    "kind": "subsea cable",
-    "name": "DANICE",
-    "km": 48.0
-   },
-   "heard_nearby": {
-    "ships": 2,
-    "positions": [
-     20,
-     10
-    ],
-    "from": "2026-12-02T18:43:49Z",
-    "to": "2026-12-02T19:43:49Z"
-   },
-   "status": "back",
-   "back": {
-    "lat": 58.8521,
-    "lon": 2.8692,
-    "time": "2026-12-02T22:56:00.140059+00:00"
-   },
-   "moved_km": 109.9,
-   "radar": [],
-   "issue": null,
-   "notified": {
-    "opened": true,
-    "radar": 0,
-    "closed": true
-   },
-   "backtest": true
+   "backtest": true,
+   "verification": {
+    "danish_ais": "pending",
+    "note": "Not yet checked against Danish AIS (published about 3 days later). A similar case nearby, ATLANT, turned out to be heard by Danish stations the whole time."
+   }
   },
   {
    "id": "273274080-20261202T0442",
@@ -153,7 +109,7 @@
     "from": "2026-12-02T05:12:00Z",
     "to": "2026-12-02T06:12:00Z"
    },
-   "status": "dark",
+   "status": "cleared",
    "back": null,
    "moved_km": null,
    "radar": [],
@@ -163,7 +119,11 @@
     "radar": 0,
     "closed": true
    },
-   "backtest": true
+   "backtest": true,
+   "cleared": {
+    "by": "Danish Maritime Authority AIS (aisdk-2026-12-02)",
+    "note": "Transmitting the whole time: Danish stations received 1,679 reports in the hour after it went quiet in Norwegian data. It had moved out of range of Norwegian receivers."
+   }
   }
  ]
 }

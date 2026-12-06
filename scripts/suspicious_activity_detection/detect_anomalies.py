@@ -48,7 +48,7 @@ LOOKAHEAD_HOURS = 1                    # "would it still have been heard an hour
 # have *ever* been heard, which is too generous at the edges. So every silence must also
 # pass this: around where the ship should have been 0.5-1.5 h after it went quiet, were
 # other ships heard regularly by Norwegian stations at that same time?
-NEARBY_BOX_DEG = 0.12                  # half-size of the box (~13 km north-south)
+NEARBY_BOX_DEG = 0.06                  # half-size of the box (~7 km each way; 0.12 let border cases through)
 NEARBY_MIN_FIXES = 10                  # 'heard regularly' = at least this many positions in that hour
 NEARBY_MIN_SHIPS = 2
 

@@ -165,6 +165,7 @@ function showCase(c) {
 
 // ---------- list ----------
 function strength(c) {   // what we can actually show, not a guess
+  if (c.verification?.danish_ais === 'pending') return 'unverified (Danish AIS not yet available)';
   const radarHit = c.radar.some(x => x.verdict === 'found' && x.echo.km_from_expected <= 5);
   return (c.heard_nearby?.ships >= 3 || radarHit) ? 'strong' : 'moderate';
 }
@@ -201,6 +202,7 @@ function caseRow(c) {
       : `Satellite image ${when(x.time)}: doesn't cover where it should be`;
     r.appendChild(line);
   });
+  if (c.verification?.note) r.appendChild(el('div', 'line', c.verification.note));
   r.appendChild(el('div', 'line', `Evidence: ${strength(c)}${c.backtest ? ' · found by backtest' : ''}`));
   r.onclick = () => activate(r, () => showCase(c));
   return r;
@@ -226,6 +228,7 @@ function render(watch, cases) {
   $('updated').textContent = `AIS checked ${ago(watch.updated)}.`;
   const list = $('list');
 
+  cases = cases.filter(c => c.status !== 'cleared');   // checked and found to be a coverage gap
   list.appendChild(el('h2', null, `Cases · ships that went dark (${cases.length})`));
   if (!cases.length) list.appendChild(el('div', 'empty',
     `No watched ship has switched off AIS yet. When one does, a case opens here, satellite images from the silence are checked automatically, and a GitHub issue is posted.`));
