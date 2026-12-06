@@ -71,7 +71,7 @@
 <header>
   <div>
     <h1><a href="./" title="Reload with the latest data"><span class="status" id="status"></span>Arctic Shadow Tracker</a></h1>
-    <div class="sub">Watches Russian, Chinese and shadow-fleet ships off Norway and checks what their AIS claims against satellite images, other receivers and the sanctions record. <span id="updated"></span></div>
+    <div class="sub">Shadow-fleet, Russian and Chinese ships in Norwegian waters, through AIS, satellite and sanctions data.<span id="updated"></span></div>
   </div>
   <nav><a id="about-link">About</a></nav>
 </header>
@@ -361,9 +361,7 @@ function shipRow(s, marker, v) {
 function render(watch, cases, verified, seen) {
   UPDATED = new Date(watch.updated);
   $('status').style.background = Date.now() - new Date(watch.updated) < 3 * 3600e3 ? css('ok') : '#d29922';
-  const satTimes = Object.values(verified).flatMap(v => v.checks.map(c => c.time)).sort();
-  $('updated').textContent = `AIS checked ${ago(watch.updated)}` +
-    (satTimes.length ? `; newest satellite image checked: ${when(satTimes[satTimes.length - 1])}.` : '.');
+  $('updated').textContent = ` Updated ${ago(watch.updated)}.`;
   const list = $('list');
 
   // the last 7 days in numbers
