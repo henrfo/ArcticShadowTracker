@@ -58,7 +58,9 @@ jobs:
         run: |
           python scripts/collect_ais.py
 
-      - name: Detect AIS Anomalies
+      - name: Detect watched ships that switched AIS off
+        env:
+          BARENTSWATCH_CLIENT_SECRET: ${{ secrets.BARENTSWATCH_CLIENT_SECRET }}
         run: |
           python scripts/suspicious_activity_detection/detect_anomalies.py
 

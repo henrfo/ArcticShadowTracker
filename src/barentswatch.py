@@ -1,0 +1,52 @@
+"""BarentsWatch AIS API: login, latest positions, and historic tracks."""
+
+import os
+from pathlib import Path
+
+import requests
+import yaml
+
+BASE_DIR = Path(__file__).parent.parent
+CI_CLIENT_ID = 'REDACTED:ArcticShadowTrackerAIS'
+
+
+def load_credentials() -> dict:
+    """GitHub Actions: BARENTSWATCH_CLIENT_SECRET env var. Locally: config.yaml."""
+    secret = os.getenv('BARENTSWATCH_CLIENT_SECRET')
+    if secret:
+        return {'client_id': CI_CLIENT_ID, 'client_secret': secret}
+    config_path = BASE_DIR / 'config.yaml'
+    if not config_path.exists():
+        raise RuntimeError("No config.yaml found and BARENTSWATCH_CLIENT_SECRET not set")
+    bw = yaml.safe_load(config_path.read_text())['barentswatch']
+    return {'client_id': bw['client_id'], 'client_secret': bw['client_secret']}
+
+
+def get_token() -> str:
+    creds = load_credentials()
+    resp = requests.post(
+        'https://id.barentswatch.no/connect/token',
+        data={**creds, 'scope': 'ais', 'grant_type': 'client_credentials'},
+        timeout=30,
+    )
+    if resp.status_code != 200:
+        raise RuntimeError(f"BarentsWatch login failed: {resp.text}")
+    return resp.json()['access_token']
+
+
+def fetch_latest(token: str) -> list:
+    """Latest position + static data (IMO, destination) for every ship in coverage."""
+    resp = requests.get(
+        'https://live.ais.barentswatch.no/v1/latest/combined?modelType=Full&modelFormat=Json',
+        headers={'Authorization': f'Bearer {token}'}, timeout=120)
+    resp.raise_for_status()
+    return resp.json()
+
+
+def fetch_track(token: str, mmsi, start_iso: str, end_iso: str) -> list:
+    """All positions for one ship between two UTC times ('YYYY-MM-DDTHH:MM:SSZ')."""
+    resp = requests.get(
+        f'https://historic.ais.barentswatch.no/v1/historic/tracks/{mmsi}/{start_iso}/{end_iso}',
+        headers={'Authorization': f'Bearer {token}'}, timeout=60)
+    resp.raise_for_status()
+    return resp.json()

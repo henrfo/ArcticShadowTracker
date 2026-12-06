@@ -5,11 +5,8 @@ Collects Arctic vessel data every 30 minutes for shadow fleet detection
 Implements three-tier historical tracking
 """
 
-import os
 import sys
 import json
-import requests
-import yaml
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -17,6 +14,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 # Import reference data
+from src import barentswatch
 from src.mmsi_country_reference import MMSI_COUNTRY_MAP
 from src.ais_ship_types import get_ship_type
 from src.track_manager import process_vessel_tracks
@@ -32,60 +30,12 @@ OUTPUTS_DIR = BASE_DIR / 'outputs'
 SNAPSHOTS_DIR.mkdir(parents=True, exist_ok=True)
 OUTPUTS_DIR.mkdir(parents=True, exist_ok=True)
 
-def load_credentials():
-    """Load API credentials from environment variables or config.yaml"""
-    # GitHub Actions: use environment variables
-    client_secret = os.getenv('BARENTSWATCH_CLIENT_SECRET')
-    if client_secret:
-        print("Using credentials from environment variables")
-        return {
-            'client_id': 'REDACTED:ArcticShadowTrackerAIS',
-            'client_secret': client_secret
-        }
-
-    # Local development: use config.yaml
-    config_path = BASE_DIR / 'config.yaml'
-    try:
-        with open(config_path, 'r') as file:
-            config = yaml.safe_load(file)
-            print("Using credentials from config.yaml")
-            return {
-                'client_id': config['barentswatch']['client_id'],
-                'client_secret': config['barentswatch']['client_secret']
-            }
-    except FileNotFoundError:
-        raise Exception("No config.yaml found and BARENTSWATCH_CLIENT_SECRET not set")
-
-def get_barentswatch_token(client_id, client_secret):
-    """Get access token for BarentsWatch API"""
-    response = requests.post(
-        'https://id.barentswatch.no/connect/token',
-        data={
-            'client_id': client_id,
-            'client_secret': client_secret,
-            'scope': 'ais',
-            'grant_type': 'client_credentials'
-        },
-        timeout=30
-    )
-
-    if response.status_code == 200:
-        return response.json()['access_token']
-    else:
-        raise Exception(f"Failed to get token: {response.text}")
-
 def fetch_ais_data(token):
     """Fetch ALL AIS data from BarentsWatch (no geographic filtering)"""
     print("Fetching AIS data from BarentsWatch...")
 
-    headers = {'Authorization': f'Bearer {token}', 'Accept': 'application/json'}
-    # Full model adds static data: IMO number (to match sanctions lists), destination, draught
-    url = "https://live.ais.barentswatch.no/v1/latest/combined?modelType=Full&modelFormat=Json"
-
-    response = requests.get(url, headers=headers, timeout=120)
-    response.raise_for_status()
-
-    all_vessels = response.json()
+    # Full model includes static data: IMO number (to match sanctions lists), destination
+    all_vessels = barentswatch.fetch_latest(token)
     print(f"  Total vessels received: {len(all_vessels)}")
 
     # Process all vessels (no geographic filtering)
@@ -230,8 +180,7 @@ def main():
 
     try:
         # 1. Get credentials and token
-        credentials = load_credentials()
-        token = get_barentswatch_token(credentials['client_id'], credentials['client_secret'])
+        token = barentswatch.get_token()
         print("Got BarentsWatch API token")
         print()
 
