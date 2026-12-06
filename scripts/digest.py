@@ -18,14 +18,17 @@ import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from src.formats import utc  # noqa: E402
+
 BASE = Path(__file__).resolve().parent.parent
 DATA = BASE / 'data'
 POSTED = DATA / 'digest.json'
 PAGE = 'https://arcticshadowtracker.eu'
 REPO = os.getenv('GITHUB_REPOSITORY', 'henrfo/ArcticShadowTracker')
-KINDS = {'dark_coastal': 'went dark', 'dark_offshore': 'went dark (offshore)',
+KINDS = {'dark_coastal': 'AIS transmission gap', 'dark_offshore': 'AIS transmission gap (offshore)',
          'position_unconfirmed': 'AIS position not confirmed by satellite',
-         'over_infrastructure': 'over a cable or pipeline', 'identity': 'identity check failed'}
+         'over_infrastructure': 'loitering over subsea infrastructure', 'identity': 'identity discrepancy'}
 
 
 def load(name, default):
@@ -44,7 +47,7 @@ def build(now: datetime) -> tuple:
     cases = [c for c in load('cases.json', {'cases': []})['cases']
              if c.get('status') != 'cleared' and not c.get('backtest') and parse(c['since']) >= start]
     week = now.isocalendar()
-    title = f"Week {week.week}, {week.year}: watched ships off Norway ({start:%d %b} - {now:%d %b})"
+    title = f"Weekly report {week.year}-W{week.week:02d}: watched ships in Norwegian waters ({start:%Y-%m-%d} to {now:%Y-%m-%d})"
 
     sanc = sorted((r for r in seen.values() if r['watch'] == 'sanctioned'), key=lambda r: r['name'])
     confirmed = []
@@ -62,11 +65,12 @@ def build(now: datetime) -> tuple:
     if cases:
         lines.append(f"**Events ({len(cases)}):**")
         for c in sorted(cases, key=lambda c: c['since']):
-            lines.append(f"- {parse(c['since']):%d %b %H:%M} UTC · **{c['name']}** · {KINDS.get(c.get('kind', 'dark_coastal'))}"
-                         f" · {PAGE}/#case={c['id']}")
+            lines.append(f"- {c.get('ref', '')} · {utc(c['since'])} · **{c['name']}** · {KINDS.get(c.get('kind', 'dark_coastal'))}"
+                         f" · {PAGE}/#case={c.get('ref') or c['id']}")
     else:
-        lines.append("**Events:** none. No watched ship went dark inside reliable coverage, broadcast a position the "
-                     "satellite images contradicted, lingered over a cable or pipeline, or failed an identity check.")
+        lines.append("**Events:** none. No watched ship had an AIS transmission gap inside reliable coverage, broadcast a "
+                     "position the satellite images contradicted, loitered over subsea infrastructure, or showed an "
+                     "identity discrepancy.")
     lines += ['', '**Sanctioned ships seen, and the names they were sanctioned under:**']
     for r in sanc:
         was = f" (listed as {', '.join(r['known_as'][:4])})" if r.get('known_as') else ''

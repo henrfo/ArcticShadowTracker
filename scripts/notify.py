@@ -19,6 +19,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from src import cases as case_store
+from src.formats import nm, pos, utc
 
 REPO = os.getenv('GITHUB_REPOSITORY', 'henrfo/ArcticShadowTracker')
 PAGE = 'https://arcticshadowtracker.eu'
@@ -34,13 +35,12 @@ def sources(s: str) -> str:
     return ', '.join(sorted(names)) or 'shadow-fleet list'
 
 
-def when(iso: str) -> str:
-    return datetime.fromisoformat(iso.replace('Z', '+00:00')).strftime('%d %b %H:%M UTC')
+when = utc
 
 
 def place(lat, lon) -> str:
     lat, lon = round(lat, 4), round(lon, 4)
-    return f"[{lat:.3f}°N {lon:.3f}°E](https://www.openstreetmap.org/?mlat={lat}&mlon={lon}#map=9/{lat}/{lon})"
+    return f"[{pos(lat, lon)}](https://www.openstreetmap.org/?mlat={lat}&mlon={lon}#map=9/{lat}/{lon})"
 
 
 def gh(*args) -> str:
@@ -79,17 +79,21 @@ def infra_sentence(c: dict) -> str:
 
 
 def link(c: dict) -> str:
-    return f"{PAGE}/#case={c['id']}"
+    return f"{PAGE}/#case={c.get('ref') or c['id']}"
+
+
+def title(c: dict, what: str) -> str:
+    return f"{c.get('ref', '')} · {what}: {c['name']} ({LABELS.get(c['watch'], c['watch'])})".lstrip(' ·')
 
 
 def opened_text(c: dict) -> tuple:
     if c.get('kind') == 'identity':
-        title = f"{c['name']}: identity check failed ({LABELS.get(c['watch'], c['watch'])})"
+        t = title(c, 'Identity discrepancy')
         body = '\n'.join([f"**{c['name']}** (MMSI {c['mmsi']}, {c['country']} flag):", ''] +
                           [f"- {r}" for r in c['reasons']] + ['', f"Map: {link(c)}"])
-        return title, body
+        return t, body
     if c.get('kind') == 'over_infrastructure':
-        title = f"{c['name']} {'slowed down' if 'slowdown' in c['types'] else 'lingered'} over {c['lines'][0]} ({LABELS.get(c['watch'], c['watch'])})"
+        t = title(c, f"{'Slowdown' if 'slowdown' in c['types'] else 'Loitering'} over {c['lines'][0]}")
         body = '\n'.join([
             f"**{c['name']}** ({c.get('ship_type') or 'ship'}, {c['country']} flag) {infra_sentence(c)}.",
             '',
@@ -97,27 +101,27 @@ def opened_text(c: dict) -> tuple:
             f"- Where: {place(c['last']['lat'], c['last']['lon'])}",
             f"- IMO {c.get('imo') or '?'} · MMSI {c['mmsi']}" + (f" · sanctioned/listed by: {sources(c['sanction_sources'])}" if c.get('sanction_sources') else ''),
             '',
-            "Ships cross cables and pipelines all the time; lingering or slowing sharply right over one is rare "
+            "Ships cross cables and pipelines all the time; loitering or slowing sharply right over one is rare "
             "(about once a week among watched ships). This is a record of behaviour, not a finding of intent.",
             f"Map: {link(c)}",
         ])
-        return title, body
+        return t, body
     if c.get('kind') == 'position_unconfirmed':
         a, b = c['satellite_checks']
-        title = f"{c['name']}: AIS position not confirmed by satellite ({LABELS.get(c['watch'], c['watch'])})"
+        t = title(c, 'AIS position not confirmed by satellite')
         body = '\n'.join([
             f"Two Sentinel-1 satellite images covered the position **{c['name']}** was broadcasting, and no ship was there:",
             '',
-            f"- {when(a['time'])}: AIS said {place(a['ais']['lat'], a['ais']['lon'])}, nothing ship-sized within 1.5 km",
-            f"- {when(b['time'])}: AIS said {place(b['ais']['lat'], b['ais']['lon'])}, nothing ship-sized within 1.5 km",
+            f"- {when(a['time'])}: AIS said {place(a['ais']['lat'], a['ais']['lon'])}, nothing ship-sized within {nm(1.5)}",
+            f"- {when(b['time'])}: AIS said {place(b['ais']['lat'], b['ais']['lon'])}, nothing ship-sized within {nm(1.5)}",
             '',
             "The broadcast position may be false (spoofing). The same check found every other sanctioned ship within "
-            "0.1-0.5 km of its AIS position.",
+            f"{nm(0.1)}-{nm(0.5)} of its AIS position.",
             f"- IMO {c.get('imo') or '?'} · MMSI {c['mmsi']}",
             f"Map: {link(c)}",
         ])
-        return title, body
-    title = f"{c['name']} went dark ({LABELS.get(c['watch'], c['watch'])})"
+        return t, body
+    t = title(c, 'AIS transmission gap')
     last = c['last']
     body = '\n'.join([
         f"**{c['name']}** ({c.get('ship_type') or 'ship'}, {c['country']} flag) stopped transmitting AIS at "
@@ -129,14 +133,14 @@ def opened_text(c: dict) -> tuple:
         '',
         f"- Last position: {place(last['lat'], last['lon'])}, {last.get('speed')} kn, course {last.get('course')}°",
         f"- Destination (as broadcast): {c.get('destination') or 'none'}",
-        *([f"- Nearest infrastructure: {c['near']['kind']} **{c['near']['name']}**, {c['near']['km']} km away"]
+        *([f"- Nearest infrastructure: {c['near']['kind']} **{c['near']['name']}**, {nm(c['near']['km'])} away"]
           if c.get('near') and c['near']['km'] <= 50 else []),
         f"- IMO {c.get('imo') or '?'} · MMSI {c['mmsi']}" + (f" · sanctioned/listed by: {sources(c['sanction_sources'])}" if c.get('sanction_sources') else ''),
         '',
-        "Satellite images (Sentinel-1 radar, works at night and through cloud) taken during the silence will be checked automatically and reported here.",
+        "Satellite images (Sentinel-1 radar, works at night and through cloud) taken during the gap will be checked automatically and reported here.",
         f"Map: {link(c)}",
     ])
-    return title, body
+    return t, body
 
 
 def radar_text(c: dict, r: dict) -> str:
@@ -144,17 +148,17 @@ def radar_text(c: dict, r: dict) -> str:
     others = r.get('other_ships_with_ais', 0)
     if r['verdict'] == 'found' and r['echo']['km_from_expected'] > 5:
         e = r['echo']
-        return (f"Satellite image {t}: an unidentified ~{e['length_m']} m object with no AIS {e['km_from_expected']} km from the "
-                f"projected position ({place(e['lat'], e['lon'])}). Wide search ({r['radius_km']:.0f} km), so this could "
+        return (f"Satellite image {t}: an unidentified ~{e['length_m']} m object with no AIS {nm(e['km_from_expected'])} from the "
+                f"projected position ({place(e['lat'], e['lon'])}). Wide search ({nm(r['radius_km'])}), so this could "
                 f"be another ship; weak evidence on its own.")
     if r['verdict'] == 'found':
         e = r['echo']
         return (f"**Satellite image {t}: a ship is there without AIS.** A ~{e['length_m']} m object, "
-                f"{e['km_from_expected']} km from where {c['name']} should be ({place(e['lat'], e['lon'])}). "
+                f"{nm(e['km_from_expected'])} from where {c['name']} should be ({place(e['lat'], e['lon'])}). "
                 f"{others} other ship{'s were' if others != 1 else ' was'} transmitting in the image and {'are' if others != 1 else 'is'} excluded. "
                 f"Likely {c['name']} with its transponder off.")
     if r['verdict'] == 'not_found':
-        return (f"Satellite image {t}: nothing ship-sized without AIS within {r['radius_km']:.0f} km of where "
+        return (f"Satellite image {t}: nothing ship-sized without AIS within {nm(r['radius_km'])} of where "
                 f"{c['name']} should be ({place(r['expected']['lat'], r['expected']['lon'])}).")
     return f"Satellite image {t}: doesn't cover where {c['name']} should be."
 
@@ -165,10 +169,10 @@ def closed_text(c: dict) -> str:
     if c['status'] == 'back':
         hours = (datetime.fromisoformat(c['back']['time'].replace('Z', '+00:00'))
                  - datetime.fromisoformat(c['since'].replace('Z', '+00:00'))).total_seconds() / 3600
-        return (f"Back on AIS at {when(c['back']['time'])} after **{hours:.1f} h** of silence, "
-                f"{c['moved_km']} km from where it went quiet ({place(c['back']['lat'], c['back']['lon'])}).")
+        return (f"Back on AIS at {when(c['back']['time'])} after a **{hours:.1f} h** transmission gap, "
+                f"{nm(c['moved_km'])} from its last position ({place(c['back']['lat'], c['back']['lon'])}).")
     return (f"Not heard again by Norwegian stations for {case_store.LOST_AFTER_DAYS} days. Closing: it may have "
-            f"stayed dark or left the area; what happened after it left coverage isn't known.")
+            f"kept AIS off or left the area; what happened after it left coverage isn't known.")
 
 
 def main() -> int:
@@ -177,8 +181,8 @@ def main() -> int:
     for c in cases:
         n = c['notified']
         if not n['opened']:
-            title, body = opened_text(c)
-            c['issue'] = int(gh('issue', 'create', '--title', title, '--body', body).rsplit('/', 1)[-1])
+            heading, body = opened_text(c)
+            c['issue'] = int(gh('issue', 'create', '--title', heading, '--body', body).rsplit('/', 1)[-1])
             n['opened'] = True
             sent += 1
         if c.get('issue') is None:      # backtest cases have no issue; nothing to update

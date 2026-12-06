@@ -31,7 +31,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 from src import barentswatch, cases as case_store, infra_watch, zones
 from src.ais_ship_types import get_ship_type
 from src.mmsi_country_reference import MMSI_COUNTRY_MAP
-from src.watchlist import CHECKED, identity, load_shadow_fleet, watch_label
+from src.watchlist import CHECKED, identity, load_shadow_fleet, shadow_fleet_meta, watch_label
 
 OUT = Path(__file__).parent.parent.parent / 'data' / 'anomalies' / 'anomalies.json'
 WATCH_OUT = Path(__file__).parent.parent.parent / 'data' / 'watch.json'   # what the page reads
@@ -333,7 +333,8 @@ def write_watch(ships: list, tracks: list, anomalies: list, now: datetime, fetch
         older = [p for p in (prev or {}).get(ship['mmsi'], []) if p[0] < cut]
         line, history = page_track(fetched[i] if fetched else track, older, now)
         out.append({**ship, 'track': line, 'history': history, 'dark': dark, 'identity': ident})
-    WATCH_OUT.write_text(json.dumps({'updated': iso(now), 'ships': out}, separators=(',', ':')))
+    WATCH_OUT.write_text(json.dumps({'updated': iso(now), 'sources': {'ais': iso(now), **shadow_fleet_meta()},
+                                     'ships': out}, separators=(',', ':')))
     seen = json.loads(SEEN.read_text()) if SEEN.exists() else {}
     for s in out:
         r = seen.setdefault(s['mmsi'], {'first': s['last']['time']})

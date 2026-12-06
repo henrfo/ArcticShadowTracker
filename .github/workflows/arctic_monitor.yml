@@ -63,6 +63,7 @@ jobs:
           cp data/watch.json data/cases.json data/seen.json site/
           cp data/verified.json site/ 2>/dev/null || echo "no satellite checks yet"
           cp data/digest.json site/ 2>/dev/null || echo "no weekly reports yet"
+          cp data/status.json site/ 2>/dev/null || echo "no data status yet"
 
       - name: Deploy to GitHub Pages
         uses: peaceiris/actions-gh-pages@v4

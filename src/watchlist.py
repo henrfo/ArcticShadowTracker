@@ -85,6 +85,15 @@ def load_shadow_fleet() -> dict:
         return {}
 
 
+def shadow_fleet_meta() -> dict:
+    """When the sanctions list was last refreshed, and how many vessels it holds."""
+    try:
+        d = json.loads((Path(__file__).parent / 'shadow_fleet.json').read_text())
+        return {'sanctions_list': d.get('updated'), 'sanctions_vessels': d.get('count')}
+    except Exception:
+        return {}
+
+
 def watch_label(mmsi: str, imo, ship_type_code, sanctioned: dict):
     """Why we watch this ship, or None. Highest reason wins."""
     if imo and str(imo) in sanctioned:

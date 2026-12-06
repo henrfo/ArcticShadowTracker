@@ -19,7 +19,21 @@ def load() -> list:
     return json.loads(CASES_PATH.read_text())['cases'] if CASES_PATH.exists() else []
 
 
+def assign_refs(cases: list) -> None:
+    """Case numbers AST-<year>-<NNN>, given once in the order cases are saved (by time within a batch)."""
+    top = {}
+    for c in cases:
+        if c.get('ref'):
+            _, y, n = c['ref'].split('-')
+            top[y] = max(top.get(y, 0), int(n))
+    for c in sorted((c for c in cases if not c.get('ref')), key=lambda c: c['since']):
+        y = c['since'][:4]
+        top[y] = top.get(y, 0) + 1
+        c['ref'] = f"AST-{y}-{top[y]:03d}"
+
+
 def save(cases: list) -> None:
+    assign_refs(cases)
     cases.sort(key=lambda c: c['since'], reverse=True)
     CASES_PATH.write_text(json.dumps({'cases': cases}, indent=1, ensure_ascii=False))
 
