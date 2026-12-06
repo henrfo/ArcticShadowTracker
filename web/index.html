@@ -4,23 +4,35 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Arctic Shadow Tracker</title>
+<meta name="description" content="Shadow-fleet, Russian and Chinese ships in Norwegian waters, through AIS, satellite and sanctions data.">
+<meta property="og:title" content="Arctic Shadow Tracker">
+<meta property="og:description" content="Shadow-fleet, Russian and Chinese ships in Norwegian waters, through AIS, satellite and sanctions data.">
+<meta property="og:image" content="https://arcticshadowtracker.eu/og.png">
+<meta property="og:url" content="https://arcticshadowtracker.eu/">
+<meta property="og:type" content="website">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <style>
-  :root { --bg:#141414; --fg:#e8e8e8; --muted:#8d8d8d; --line:#2a2a2a; --panel:#1b1b1b;
-          --alert:#ff5d5d; --ok:#3fb950; --radar:#4fc3f7;
-          --sanctioned:#e5534b; --russia:#f0883e; --china:#e3b341; --shadow_flag_tanker:#a371f7; --norway_state:#56d364; }
+  @font-face { font-family:'Inter'; src:url(fonts/inter-latin-wght.woff2) format('woff2'); font-weight:100 900; font-display:swap; }
+  :root { --bg:#121314; --fg:#e4e5e6; --muted:#8a8e93; --line:#25272a; --panel:#18191b;
+          --alert:#e5534b; --ok:#57ab5a; --radar:#6cb6d9;
+          --sanctioned:#e5534b; --russia:#cf8a57; --china:#c4a24c; --shadow_flag_tanker:#9a86c9; --norway_state:#7fa88a; }
   * { box-sizing:border-box; }
-  body { margin:0; background:var(--bg); color:var(--fg); font:15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:14.5px/1.5 Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+         -webkit-font-smoothing:antialiased; }
+  .week b, .right, .legend .n, .ids, .more .line:last-child { font-variant-numeric:tabular-nums; }   /* figures that line up */
+  .row a { color:var(--muted); } .row a:hover { color:var(--fg); }
   header { display:flex; justify-content:space-between; align-items:flex-start; padding:26px 36px 16px; }
-  h1 { margin:0; font-size:24px; font-weight:700; }
+  h1 { margin:0; font-size:22px; font-weight:650; letter-spacing:-.01em; }
   h1 a { color:inherit; text-decoration:none; display:flex; align-items:center; gap:12px; }
   .status { width:11px; height:11px; border-radius:50%; background:var(--muted); }
   .sub { color:var(--muted); margin-top:4px; }
   nav { display:flex; gap:22px; } nav a { color:var(--muted); cursor:pointer; } nav a:hover { color:var(--fg); }
   main { display:grid; grid-template-columns:var(--side, 440px) 6px 1fr; height:calc(100vh - 98px); border-top:1px solid var(--line); }
   main.collapsed { grid-template-columns:0 6px 1fr; } main.collapsed #list { visibility:hidden; padding:0; }
-  #list { overflow-y:auto; padding:0 24px 40px 36px; min-width:0; }
+  #list { overflow-y:auto; padding:0 24px 40px 36px; min-width:0; scrollbar-width:thin; scrollbar-color:#333 transparent; }
   #handle { cursor:col-resize; background:var(--line); position:relative; }
   #handle:hover, #handle.drag { background:#555; }
   #toggle { position:absolute; top:10px; left:6px; z-index:1100; width:22px; height:36px; border:1px solid var(--line);
@@ -28,13 +40,17 @@
   #map { height:100%; background:var(--panel); }
   h2 { font-size:12px; font-weight:600; letter-spacing:.12em; text-transform:uppercase; color:var(--muted);
        margin:24px 0 0; padding-bottom:8px; border-bottom:1px solid var(--line); }
-  .row { padding:12px 8px; margin:0 -8px; border-bottom:1px solid var(--line); cursor:pointer; border-radius:4px; }
-  .row:hover { background:#1c1c1c; } .row.active { background:#232323; box-shadow:inset 3px 0 0 var(--fg); }
-  .head { display:flex; align-items:center; gap:8px; }
-  .dot { width:9px; height:9px; border-radius:50%; flex:none; }
-  .name { font-weight:600; }
-  .pill { font-size:11px; font-weight:600; padding:1px 7px; border-radius:10px; margin-left:auto; white-space:nowrap; }
-  .pill.dark { background:var(--alert); color:#000; } .pill.back { background:#333; color:#ccc; } .pill.lost { background:#333; color:var(--alert); }
+  .row { padding:10px 8px; margin:0 -8px; border-bottom:1px solid var(--line); cursor:pointer; border-radius:3px; }
+  .row:hover { background:#1a1b1d; } .row.active { background:#1f2023; box-shadow:inset 2px 0 0 var(--fg); }
+  .head { display:flex; align-items:baseline; gap:8px; min-width:0; }
+  .dot { width:8px; height:8px; border-radius:50%; flex:none; align-self:center; }
+  .name { font-weight:600; white-space:nowrap; }
+  .meta { color:var(--muted); font-size:13px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; }
+  .right { margin-left:auto; padding-left:8px; color:var(--muted); font-size:13px; white-space:nowrap; }
+  .more { display:none; } .row.active .more { display:block; }
+  .pill { font-size:11px; font-weight:500; padding:0 6px; border:1px solid; border-radius:3px; margin-left:auto; white-space:nowrap; }
+  .pill.dark { color:var(--alert); border-color:rgba(229,83,75,.45); } .pill.back { color:var(--muted); border-color:#3a3c40; }
+  .pill.lost { color:var(--alert); border-color:#3a3c40; }
   .line { color:var(--muted); font-size:13px; margin-left:17px; }
   .radar { font-size:13px; margin-left:17px; color:var(--muted); }
   .radar.found { color:var(--fg); } .radar.found b { color:var(--alert); }
@@ -43,20 +59,33 @@
   .week { display:grid; grid-template-columns:repeat(3, 1fr); gap:1px; background:var(--line); margin:20px 0 4px;
           border:1px solid var(--line); border-radius:6px; overflow:hidden; }
   .week div { background:var(--bg); padding:10px 12px; }
-  .week b { display:block; font-size:20px; font-weight:600; }
-  .week span { color:var(--muted); font-size:12px; }
+  .week b { display:block; font-size:20px; font-weight:600; letter-spacing:-.01em; }
+  .week span { color:var(--muted); font-size:12px; white-space:nowrap; }
   .week .hot b { color:var(--alert); }
   .ship svg { display:block; filter:drop-shadow(0 0 2px #000); }
   .tag { color:var(--fg); font-size:11px; white-space:nowrap; text-shadow:0 0 3px #000, 0 0 3px #000; }
-  .legend { background:rgba(27,27,27,.92); border:1px solid var(--line); border-radius:6px; padding:5px 3px; font-size:13px; color:var(--fg); }
+  .legend { background:rgba(24,25,27,.94); border:1px solid var(--line); border-radius:6px; padding:5px 3px; font-size:13px; color:var(--fg); }
   .leaflet-left .legend { margin-left:36px; }
   .legend .item { display:flex; align-items:center; gap:8px; padding:3px 8px; cursor:pointer; border-radius:4px; user-select:none; }
-  .legend .item:hover { background:#262626; } .legend .item.off { opacity:.35; }
+  .legend .item:hover { background:#232427; } .legend .item.off { opacity:.35; }
   .legend .key { display:flex; gap:12px; padding:6px 8px 2px; margin-top:4px; border-top:1px solid var(--line); color:var(--muted); font-size:12px; }
   .legend .key span { display:flex; align-items:center; gap:5px; }
   #map.focus .trk { opacity:.12; }
   .legend .n { color:var(--muted); margin-left:auto; padding-left:16px; font-variant-numeric:tabular-nums; }
-  .leaflet-tooltip { background:var(--panel); color:var(--fg); border:1px solid var(--line); }
+  .leaflet-container { font-family:inherit; }
+  .leaflet-tooltip { background:var(--panel); color:var(--fg); border:1px solid var(--line); box-shadow:none; }
+  .leaflet-tooltip-top:before { border-top-color:var(--line); } .leaflet-tooltip-bottom:before { border-bottom-color:var(--line); }
+  .leaflet-tooltip-left:before { border-left-color:var(--line); } .leaflet-tooltip-right:before { border-right-color:var(--line); }
+  .leaflet-touch .leaflet-bar, .leaflet-bar { border:1px solid var(--line); box-shadow:none; }
+  .leaflet-bar a, .leaflet-touch .leaflet-bar a { background:var(--panel); color:var(--fg); border-bottom:1px solid var(--line); }
+  .leaflet-bar a:hover { background:#232427; color:var(--fg); } .leaflet-bar a.leaflet-disabled { background:var(--panel); color:#555; }
+  .leaflet-control-layers, .leaflet-touch .leaflet-control-layers { background:var(--panel); color:var(--fg); border:1px solid var(--line);
+                                                                    box-shadow:none; border-radius:6px; }
+  .leaflet-control-layers-toggle { filter:invert(1) brightness(.8); }
+  .leaflet-control-layers input { accent-color:#6b6f74; }
+  .leaflet-control-layers-separator { border-top-color:var(--line); }
+  .leaflet-container .leaflet-control-attribution { background:rgba(18,19,20,.75); color:var(--muted); }
+  .leaflet-control-attribution a { color:var(--muted); }
   #search { position:sticky; top:0; z-index:2; background:var(--bg); padding:16px 0 2px; }
   #q { width:100%; background:var(--panel); border:1px solid var(--line); border-radius:4px; color:var(--fg); font:inherit; font-size:14px; padding:8px 10px; }
   #q:focus { outline:none; border-color:#555; }
@@ -340,30 +369,34 @@ function satelliteLine(v) {     // latest satellite check of this ship's AIS pos
 
 function shipRow(s, marker, v) {
   const r = el('div', 'row');
-  const head = el('div', 'head');
-  const dot = el('span', 'dot'); dot.style.background = css(s.watch);
-  head.append(dot, el('span', 'name', s.name));
-  r.appendChild(head);
   const id = s.identity || {};
   const unreliable = (s.last.speed || 0) > 30 || (id.position_jumps || 0) > 0;     // impossible speeds or jumps
-  const bits = [typeName(s), `${s.country} flag`];
-  if (s.watch === 'sanctioned') bits.push(sanctionedBy(s.sanction_sources));
-  if (s.last.speed != null && !unreliable) bits.push(`${Math.round(s.last.speed)} kn`);
-  if (Date.now() - new Date(s.last.time) > 2 * 3600e3) bits.push(`last heard ${ago(s.last.time)}`);
-  r.appendChild(el('div', 'line', bits.join(' · ')));
-  const facts = [];
-  if (id.known_as?.length) facts.push(`listed as ${id.known_as.slice(0, 3).join(', ')}`);
-  const earlier = (id.flags_on_record || []).filter(f => f !== s.country);
-  if (earlier.length) facts.push(`earlier flags: ${earlier.join(', ')}`);
-  if (id.false_flag) facts.push(`flag registry (${id.false_flag}) reported as fraudulent`);
-  if (unreliable) facts.push('AIS data unreliable (impossible speeds or position jumps)');
-  if (facts.length) r.appendChild(el('div', 'line', facts.join(' · ')));
+  const stale = Date.now() - new Date(s.last.time) > 2 * 3600e3;
+  const head = el('div', 'head');
+  const dot = el('span', 'dot'); dot.style.background = css(s.watch);
+  head.append(dot, el('span', 'name', s.name), el('span', 'meta', `${typeName(s)} · ${s.country} flag`),
+              el('span', 'right', stale ? ago(s.last.time) : s.last.speed != null && !unreliable ? `${Math.round(s.last.speed)} kn` : ''));
+  r.appendChild(head);
+  const warn = [];                                     // what needs attention stays visible
+  if (id.false_flag) warn.push(`Flag registry (${id.false_flag}) reported as fraudulent`);
+  if (unreliable) warn.push('AIS data unreliable (impossible speeds or position jumps)');
+  if (warn.length) r.appendChild(el('div', 'line', warn.join(' · ')));
   const sat = satelliteLine(v);
-  if (sat) r.appendChild(el('div', sat[0], sat[1]));
+  if (sat && sat[0] !== 'line ok') r.appendChild(el('div', sat[0], sat[1]));      // satellite image contradicts AIS
+  const more = el('div', 'more');                      // the rest when selected
+  const cap = t => t.charAt(0).toUpperCase() + t.slice(1);
+  if (s.watch === 'sanctioned') more.appendChild(el('div', 'line', cap(sanctionedBy(s.sanction_sources))));
+  if (id.known_as?.length) more.appendChild(el('div', 'line', `Listed as ${id.known_as.slice(0, 3).join(', ')}`));
+  const earlier = (id.flags_on_record || []).filter(f => f !== s.country);
+  if (earlier.length) more.appendChild(el('div', 'line', `Earlier flags: ${earlier.join(', ')}`));
+  if (sat && sat[0] === 'line ok') more.appendChild(el('div', 'line', sat[1]));
+  if (stale) more.appendChild(el('div', 'line', `Last heard ${when(s.last.time)}`));
   let record = null;
   if (s.sanction_url) { record = el('a', null, 'Sanctions record'); record.href = s.sanction_url; record.target = '_blank';
                         record.onclick = e => e.stopPropagation(); }
-  r.appendChild(idLine('#ship=' + s.mmsi, [`MMSI ${s.mmsi}`, s.imo && `IMO ${s.imo}`], record));
+  const ids = idLine('#ship=' + s.mmsi, [`MMSI ${s.mmsi}`, s.imo && `IMO ${s.imo}`], record);
+  ids.classList.remove('ids'); more.appendChild(ids);
+  r.appendChild(more);
   r.dataset.mmsi = s.mmsi;
   r.dataset.search = [s.name, s.mmsi, s.imo, ...(id.known_as || [])].join(' ').toUpperCase();
   r.onclick = () => { showGroup(s.watch); history.replaceState(null, '', '#ship=' + s.mmsi); activate(r, () => {        // its whole track, with where it was 7 days (or first heard) ago
@@ -395,9 +428,9 @@ function render(watch, cases, verified, seen, digest) {
   const events = cases.filter(c => c.status !== 'cleared' && !c.backtest && c.since >= weekAgo);
   const n = k => events.filter(c => (c.kind || 'dark_coastal') === k || (k === 'dark' && /^dark/.test(c.kind || 'dark_coastal'))).length;
   const box = el('div', 'week');
-  [[seenWeek.filter(r => r.watch === 'sanctioned').length, 'sanctioned ships seen'], [confirmed, 'confirmed by satellite'],
+  [[seenWeek.filter(r => r.watch === 'sanctioned').length, 'sanctioned ships'], [confirmed, 'satellite-confirmed'],
    [seenWeek.filter(r => r.watch === 'russia' || r.watch === 'china').length, 'Russian / Chinese'],
-   [n('dark'), 'went dark'], [n('over_infrastructure'), 'lingered over cables'],
+   [n('dark'), 'went dark'], [n('over_infrastructure'), 'over cables'],
    [n('position_unconfirmed') + n('identity'), 'position / identity']].forEach(([v, label], i) => {
     const d = el('div', i >= 3 && v ? 'hot' : null); d.append(el('b', null, String(v)), el('span', null, label)); box.appendChild(d);
   });
@@ -534,12 +567,12 @@ function drawLayers(d) {
   const point = (color, r) => a => L.circleMarker([a.lat, a.lon], { pane: 'infra', radius: r, color, weight: 1, fillOpacity: .8 })
     .bindTooltip(`${esc(a.name)} (${a.type.replace('_', ' ')})`);
   const overlays = {
-    'Subsea cables': L.geoJSON(d.cables, line('#3fa7d6')),
-    'Pipelines (oil & gas)': L.geoJSON(d.pipelines, line('#b392f0', { weight: 1, opacity: .55 })),
-    'Territorial waters (12 nm)': L.geoJSON(d.territorial, line('#777', { dashArray: '4 4', fill: false })),
-    'EEZ / Svalbard zone': L.geoJSON(d.eez, line('#666', { dashArray: '8 6', fill: false })),
-    'Airports': L.layerGroup(d.airports.filter(a => a.type !== 'heliport').map(point('#9e9e9e', 3.5))),
-    'Heliports (incl. offshore)': L.layerGroup(d.airports.filter(a => a.type === 'heliport').map(point('#d0d0d0', 2.5))),
+    'Subsea cables': L.geoJSON(d.cables, line('#5d7080', { weight: 1, opacity: .75 })),
+    'Pipelines (oil & gas)': L.geoJSON(d.pipelines, line('#7a6c5f', { weight: 1, opacity: .65 })),
+    'Territorial waters (12 nm)': L.geoJSON(d.territorial, line('#50545a', { weight: 1, dashArray: '3 4', fill: false })),
+    'EEZ / Svalbard zone': L.geoJSON(d.eez, line('#44484d', { weight: 1, dashArray: '8 6', fill: false })),
+    'Airports': L.layerGroup(d.airports.filter(a => a.type !== 'heliport').map(point('#8a8e93', 3))),
+    'Heliports (incl. offshore)': L.layerGroup(d.airports.filter(a => a.type === 'heliport').map(point('#a8abaf', 2.5))),
   };
   Object.entries(overlays).forEach(([k, l]) => { if (!/Airports|Heliports/.test(k)) l.addTo(map); });
   L.control.layers(null, overlays, { collapsed: true, position: 'topright' }).addTo(map);

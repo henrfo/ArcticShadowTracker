@@ -7,7 +7,7 @@ GitHub Pages; this server only passes them through.
 from pathlib import Path
 
 import requests
-from flask import Flask, Response, send_file
+from flask import Flask, Response, send_file, send_from_directory
 
 PAGES = 'https://henrfo.github.io/ArcticShadowTracker'
 PAGE = Path(__file__).parent / 'web' / 'index.html'
@@ -30,6 +30,11 @@ def data(name):
 @app.route('/layers.json')
 def layers():
     return send_file(PAGE.parent / 'layers.json', mimetype='application/json')
+
+
+@app.route('/<path:name>')
+def static_file(name):          # font, tab icon, link preview image (404 for anything not in web/)
+    return send_from_directory(PAGE.parent, name)
 
 
 @app.route('/health')

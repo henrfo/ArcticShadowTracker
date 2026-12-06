@@ -59,7 +59,7 @@ jobs:
       - name: Prepare the site (page, map layers, ship + case data)
         run: |
           rm -rf site && mkdir site
-          cp web/index.html web/layers.json site/
+          cp web/index.html web/layers.json web/favicon.svg web/og.png site/ && cp -r web/fonts site/
           cp data/watch.json data/cases.json data/seen.json site/
           cp data/verified.json site/ 2>/dev/null || echo "no satellite checks yet"
           cp data/digest.json site/ 2>/dev/null || echo "no weekly reports yet"
