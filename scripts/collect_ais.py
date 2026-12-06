@@ -79,9 +79,10 @@ def fetch_ais_data(token):
     print("Fetching AIS data from BarentsWatch...")
 
     headers = {'Authorization': f'Bearer {token}', 'Accept': 'application/json'}
-    url = "https://live.ais.barentswatch.no/v1/latest/combined"
+    # Full model adds static data: IMO number (to match sanctions lists), destination, draught
+    url = "https://live.ais.barentswatch.no/v1/latest/combined?modelType=Full&modelFormat=Json"
 
-    response = requests.get(url, headers=headers, timeout=30)
+    response = requests.get(url, headers=headers, timeout=120)
     response.raise_for_status()
 
     all_vessels = response.json()
@@ -123,7 +124,9 @@ def fetch_ais_data(token):
             'speed': v.get('speedOverGround') or 0,
             'course': v.get('courseOverGround') or 0,
             'ship_type': get_ship_type(v.get('shipType', 0)),
-            'ship_type_code': v.get('shipType', 0)
+            'ship_type_code': v.get('shipType', 0),
+            'imo': v.get('imoNumber'),
+            'destination': v.get('destination'),
         })
 
     russian_count = sum(1 for v in target_vessels if v['country'] == 'Russia')

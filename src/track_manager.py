@@ -11,66 +11,49 @@ from typing import List, Dict
 from pathlib import Path
 import json
 
-# Shadow fleet flags of concern (convenience flags commonly used by shadow fleet)
-SHADOW_FLEET_FLAGS = {
-    # Primary flags (most common shadow fleet)
-    'Gabon', 'Cameroon', 'Palau', 'Panama', 'Liberia',
-    'Marshall Islands', 'Barbados', 'Saint Kitts and Nevis', 'Tanzania',
-
-    # Secondary flags
-    'Benin', 'Comoros', 'Equatorial Guinea', 'Saint Vincent and the Grenadines',
-    'Cook Islands', 'Sierra Leone', 'Swaziland', 'Togo', 'Moldova', 'Malta',
-
-    # Also documented
-    'Belize', 'Honduras', 'Bolivia', 'Mongolia', 'Cambodia',
-    'Sao Tome and Principe', 'Vanuatu', 'Antigua and Barbuda',
-    'Dominica', 'Myanmar', 'Iran', 'Venezuela'
+# MMSI country prefixes of flags typically used by the Russian shadow fleet,
+# including fraudulent registries. Only applied to TANKERS, to catch shadow
+# tankers not yet on a sanctions list. Mainstream open registries (Panama,
+# Liberia, Marshall Islands, Malta, Antigua...) are deliberately left out:
+# they cover most of the world's normal merchant fleet.
+SHADOW_FLAG_PREFIXES = {
+    '619': 'Ivory Coast', '626': 'Gabon', '613': 'Cameroon', '616': 'Comoros',
+    '667': 'Sierra Leone', '610': 'Benin', '668': 'Sao Tome and Principe',
+    '632': 'Guinea', '629': 'Gambia', '621': 'Djibouti', '671': 'Togo',
+    '511': 'Palau', '518': 'Cook Islands', '750': 'Guyana', '655': 'Malawi',
+    '669': 'Eswatini', '457': 'Mongolia', '650': 'Mozambique', '461': 'Oman',
+    '677': 'Tanzania', '341': 'Saint Kitts and Nevis',
 }
+RUSSIA_PREFIXES = {'273'}
+CHINA_PREFIXES = {'412', '413', '414', '477'}  # 477 = Hong Kong
 
-def load_shadow_fleet():
-    """Load shadow fleet MMSI/name lists from config file.
 
-    Returns confirmed + suspected sets separately so the classifier
-    can distinguish vessels on official sanctions lists from those
-    flagged by single-source intelligence.
-    """
+def is_tanker(ship_type_code) -> bool:
+    return 80 <= (ship_type_code or 0) <= 89
+
+
+def load_shadow_fleet() -> dict:
+    """Sanctioned/shadow vessels keyed by IMO (see src/shadow_fleet_crawler.py)."""
     try:
-        shadow_file = Path(__file__).parent / 'shadow_fleet.json'
-        with open(shadow_file, 'r') as f:
-            data = json.load(f)
-
-        confirmed_mmsi = set()
-        confirmed_names = set()
-        suspected_mmsi = set()
-        suspected_names = set()
-
-        # Per-vessel confidence from multi-source dedup
-        for v in data.get('vessels', []):
-            name = (v.get('vessel_name') or '').lower()
-            mmsi = v.get('mmsi')
-            confidence = v.get('confidence', 'suspected')
-            if confidence == 'confirmed':
-                if mmsi: confirmed_mmsi.add(str(mmsi))
-                if name: confirmed_names.add(name)
-            else:
-                if mmsi: suspected_mmsi.add(str(mmsi))
-                if name: suspected_names.add(name)
-
-        # Legacy top-level arrays (backward compat)
-        for m in data.get('shadow_fleet_mmsi', []):
-            confirmed_mmsi.add(str(m))
-        for n in data.get('shadow_fleet_names', []):
-            confirmed_names.add(n.lower())
-
-        return {
-            'mmsi': confirmed_mmsi,
-            'names': confirmed_names,
-            'suspected_mmsi': suspected_mmsi,
-            'suspected_names': suspected_names,
-        }
+        with open(Path(__file__).parent / 'shadow_fleet.json', 'r') as f:
+            return json.load(f).get('vessels_by_imo', {})
     except Exception as e:
-        print(f"Warning: Could not load shadow fleet config: {e}")
-        return {'mmsi': set(), 'names': set(), 'suspected_mmsi': set(), 'suspected_names': set()}
+        print(f"Warning: Could not load shadow fleet list: {e}")
+        return {}
+
+
+def watch_label(mmsi: str, imo, ship_type_code, sanctioned: dict):
+    """Why we watch this ship, or None. Highest reason wins."""
+    if imo and str(imo) in sanctioned:
+        return 'sanctioned'
+    prefix = str(mmsi)[:3]
+    if prefix in RUSSIA_PREFIXES:
+        return 'russia'
+    if prefix in CHINA_PREFIXES:
+        return 'china'
+    if prefix in SHADOW_FLAG_PREFIXES and is_tanker(ship_type_code):
+        return 'shadow_flag_tanker'
+    return None
 
 def process_vessel_tracks(snapshots: List[Dict]) -> Dict:
     """
@@ -82,8 +65,7 @@ def process_vessel_tracks(snapshots: List[Dict]) -> Dict:
     Returns:
         Dict of vessel tracks keyed by MMSI
     """
-    # Load shadow fleet config
-    shadow_fleet = load_shadow_fleet()
+    sanctioned = load_shadow_fleet()
 
     # 1. Flatten all snapshots into per-vessel position lists
     vessel_positions = {}
@@ -101,6 +83,10 @@ def process_vessel_tracks(snapshots: List[Dict]) -> Dict:
                     'ship_type': vessel['ship_type'],
                     'positions': []
                 }
+            # Static info: keep the newest non-empty value (old snapshots lack IMO)
+            for key in ('imo', 'destination', 'ship_type_code'):
+                if vessel.get(key):
+                    vessel_positions[mmsi][key] = vessel[key]
 
             # Use vessel's individual AIS transmission time (msgtime), not snapshot collection time
             # Fallback to snapshot time only if vessel timestamp is missing
@@ -123,17 +109,15 @@ def process_vessel_tracks(snapshots: List[Dict]) -> Dict:
 
         tiers = build_three_tiers(positions)
 
-        # Check if vessel is in confirmed shadow fleet list (multi-source)
         vessel_name = data['name'] or 'Unknown'  # Ensure name is never None
-        is_shadow_confirmed = (mmsi in shadow_fleet['mmsi'] or
-                              vessel_name.lower() in shadow_fleet['names'])
-
-        # Suspected: single-source registry entry OR flag of convenience
-        is_shadow_suspected = (not is_shadow_confirmed and (
-            mmsi in shadow_fleet.get('suspected_mmsi', set()) or
-            vessel_name.lower() in shadow_fleet.get('suspected_names', set()) or
-            data['country'] in SHADOW_FLEET_FLAGS
-        ))
+        imo = data.get('imo')
+        watch = watch_label(mmsi, imo, data.get('ship_type_code'), sanctioned)
+        # Legacy fields still read by the current page:
+        #   shadow fleet = on a sanctions/shadow list (by IMO)
+        #   suspected    = unlisted tanker flying a typical shadow-fleet flag
+        is_shadow_confirmed = watch == 'sanctioned'
+        is_shadow_suspected = watch == 'shadow_flag_tanker'
+        listing = sanctioned.get(str(imo)) if is_shadow_confirmed else None
 
         # Check if vessel is a buoy (based on name - includes common misspelling "BOUY")
         vessel_name_upper = vessel_name.upper()
@@ -143,8 +127,12 @@ def process_vessel_tracks(snapshots: List[Dict]) -> Dict:
             'name': vessel_name,
             'country': data['country'],
             'ship_type': data['ship_type'],
-            'is_shadow_fleet': is_shadow_confirmed,        # Confirmed from curated list
-            'is_suspected_shadow': is_shadow_suspected,    # Flag-based suspicion
+            'imo': imo,
+            'destination': data.get('destination'),
+            'watch': watch,                                # sanctioned / russia / china / shadow_flag_tanker / None
+            'sanction_sources': listing['sources'] if listing else None,
+            'is_shadow_fleet': is_shadow_confirmed,
+            'is_suspected_shadow': is_shadow_suspected,
             'is_buoy': is_buoy,                            # Buoy detection
             'priority_level': classify_priority(data['country'], data['ship_type'],
                                                is_shadow_confirmed, is_shadow_suspected, is_buoy),
@@ -280,7 +268,7 @@ def classify_priority(country: str, ship_type: str = '',
         return 'high'
 
     # Russian/Chinese vessels = high priority
-    if country in ['Russia', 'China']:
+    if country in ['Russia', 'China', 'Hong Kong']:
         return 'high'
 
     # Suspected shadow fleet (by flag) = medium priority

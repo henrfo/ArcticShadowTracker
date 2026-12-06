@@ -21,9 +21,9 @@ jobs:
         python-version: '3.12'
 
     - name: Install dependencies
-      run: pip install pdfplumber requests beautifulsoup4
+      run: pip install requests
 
-    - name: Run shadow fleet crawler
+    - name: Refresh sanctioned/shadow vessel list (OpenSanctions)
       run: |
         python src/shadow_fleet_crawler.py
 
@@ -32,7 +32,6 @@ jobs:
         git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
         git config user.name "github-actions[bot]"
         git add src/shadow_fleet.json
-        git add src/.mmsi_cache/
         if git diff --staged --quiet; then
           echo "No changes to shadow fleet data"
         else
