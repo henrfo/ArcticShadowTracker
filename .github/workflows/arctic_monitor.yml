@@ -69,6 +69,7 @@ jobs:
           # The page: one HTML file + the one data file it reads
           cp web/index.html outputs/index.html
           cp data/watch.json outputs/watch.json
+          cp data/satellite_imagery/radar.json outputs/radar.json 2>/dev/null || echo "no radar.json yet"
 
           # Copy vessel tracks
           cp data/vessel_tracks.json outputs/vessel_tracks.json

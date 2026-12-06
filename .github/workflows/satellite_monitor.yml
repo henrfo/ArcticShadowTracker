@@ -43,7 +43,9 @@ jobs:
         run: |
           python scripts/detect_vessels_cfar.py
 
-      - name: Correlate detections with AIS (emit dark_vessel anomalies)
+      - name: Match radar detections with AIS (BarentsWatch positions at image time)
+        env:
+          BARENTSWATCH_CLIENT_SECRET: ${{ secrets.BARENTSWATCH_CLIENT_SECRET }}
         run: |
           python scripts/correlate_detections.py
 
@@ -73,19 +75,14 @@ jobs:
           ls -la data/satellite_imagery/thumbnails/ 2>&1 || echo "(dir does not exist)"
           echo ""
 
-          # Commit metadata.json + thumbnails + CFAR detections + dark vessels.
-          # TIFF files in tiles/ are excluded by .gitignore.
+          # Small JSON only: no images (TIFFs and thumbnails are not committed;
+          # images in git history are what made this repo huge).
           git add data/satellite_imagery/metadata.json
-          if [ -d data/satellite_imagery/thumbnails ]; then
-            git add -v data/satellite_imagery/thumbnails/
-          else
-            echo "No thumbnails directory to add"
-          fi
           if [ -f data/satellite_imagery/detections.json ]; then
             git add data/satellite_imagery/detections.json
           fi
-          if [ -f data/anomalies/dark_vessels.json ]; then
-            git add data/anomalies/dark_vessels.json
+          if [ -f data/satellite_imagery/radar.json ]; then
+            git add data/satellite_imagery/radar.json
           fi
 
           echo ""

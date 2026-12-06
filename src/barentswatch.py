@@ -43,6 +43,18 @@ def fetch_latest(token: str) -> list:
     return resp.json()
 
 
+def fetch_mmsi_in_area(token: str, ring: list, start_iso: str, end_iso: str) -> list:
+    """MMSIs of ships heard inside a polygon ([[lon, lat], ...], closed) in a time window."""
+    resp = requests.post(
+        'https://historic.ais.barentswatch.no/v1/historic/mmsiinarea',
+        headers={'Authorization': f'Bearer {token}'},
+        json={'msgtimefrom': start_iso, 'msgtimeto': end_iso,
+              'polygon': {'type': 'Polygon', 'coordinates': [ring]}},
+        timeout=120)
+    resp.raise_for_status()
+    return resp.json()
+
+
 def fetch_track(token: str, mmsi, start_iso: str, end_iso: str) -> list:
     """All positions for one ship between two UTC times ('YYYY-MM-DDTHH:MM:SSZ')."""
     resp = requests.get(

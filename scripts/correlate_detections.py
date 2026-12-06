@@ -1,373 +1,176 @@
 #!/usr/bin/env python3
 """
-Correlate CFAR SAR detections with AIS vessel positions.
+Match radar ship detections with AIS, and find ships on radar that have no AIS.
 
-Reads scripts/detect_vessels_cfar.py output (detections.json) and fetches
-vessel_tracks.json from gh-pages. For each detection:
+For each radar tile (detections.json from detect_vessels_cfar.py):
+    1. Ask BarentsWatch which ships were in the tile area around the image time,
+       and interpolate each ship's position to the exact second of the image.
+    2. A detection within MATCH_KM of a ship is that ship ("seen on radar").
+       Moving ships appear shifted along the satellite track in radar images,
+       up to roughly 1 km, hence the margin.
+    3. A detection with no AIS ship nearby that is tanker-sized and bright is a
+       "dark candidate": something big is there, but it isn't broadcasting.
+       Small unmatched blobs are ignored: near the coast they are mostly rocks
+       and small boats that aren't required to carry AIS.
 
-    - Projects each AIS vessel to its estimated position at SAR acquisition
-      time using speed and course (dead-reckoning). Uncertainty grows with
-      projection distance: match radius = base + 10% of travel distance.
-    - If a projected AIS position is within the adaptive radius, the
-      detection is MATCHED (true positive / recall measurement).
-    - If no AIS match, the detection becomes a DARK VESSEL candidate.
+Caveat: BarentsWatch only hears Norwegian receivers. Near the edge of its
+coverage (e.g. Skagerrak) a ship may broadcast AIS that we simply don't receive.
 
-Output: data/anomalies/dark_vessels.json. Committed to main by
-satellite_monitor.yml. Flask's /api/anomalies merges it with the main
-gh-pages anomalies.json at request time, so the two pipelines stay
-decoupled and can't clobber each other.
-
-Usage:
-    python scripts/correlate_detections.py
-    python scripts/correlate_detections.py --vessel-tracks ./tracks.json
-    python scripts/correlate_detections.py --radius-km 3 --window-min 90
+Writes detections back to detections.json (tiles marked 'correlated') and a small
+summary for the page to data/satellite_imagery/radar.json.
 """
 
-from __future__ import annotations
-
-import argparse
 import json
 import logging
 import math
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-try:
-    import requests
-except ImportError:
-    requests = None
-
-
 BASE_DIR = Path(__file__).resolve().parent.parent
-DATA_DIR = BASE_DIR / 'data'
-DETECTIONS_PATH = DATA_DIR / 'satellite_imagery' / 'detections.json'
-DARK_VESSELS_DIR = DATA_DIR / 'anomalies'
-DARK_VESSELS_PATH = DARK_VESSELS_DIR / 'dark_vessels.json'
+sys.path.insert(0, str(BASE_DIR))
+from src import barentswatch
+from src.track_manager import load_shadow_fleet, watch_label
 
-DEFAULT_VESSEL_TRACKS_URL = "https://henrfo.github.io/ArcticShadowTracker/vessel_tracks.json"
-DEFAULT_SEARCH_RADIUS_KM = 5.0
-DEFAULT_SEARCH_WINDOW_MIN = 60
+SATELLITE_DIR = BASE_DIR / 'data' / 'satellite_imagery'
+DETECTIONS_PATH = SATELLITE_DIR / 'detections.json'
+RADAR_PATH = SATELLITE_DIR / 'radar.json'
 
+MATCH_KM = 1.5
+AIS_WINDOW_MIN = 20            # look for AIS fixes this close to the image time
+DARK_MIN_LENGTH_M = 100        # tanker-sized
+DARK_MIN_PEAK_DB = -10         # steel-ship bright in VH; rocks and sea are dimmer
+PAGE_DAYS = 7                  # how much radar history the page shows
 
 logging.basicConfig(level=logging.INFO, format='%(asctime)s %(levelname)s %(message)s')
-logger = logging.getLogger('correlate-detections')
+logger = logging.getLogger('correlate')
 
 
-# ============================================================================
-# Loading
-# ============================================================================
-
-def load_detections() -> dict:
-    if not DETECTIONS_PATH.exists():
-        logger.error("%s not found — run detect_vessels_cfar.py first", DETECTIONS_PATH)
-        sys.exit(1)
-    with open(DETECTIONS_PATH, 'r') as f:
-        return json.load(f)
+def parse_time(s: str) -> datetime:
+    return datetime.fromisoformat(s.replace('Z', '+00:00'))
 
 
-def load_vessel_tracks(source: str) -> dict:
-    if source.startswith(('http://', 'https://')):
-        if requests is None:
-            logger.error("requests not installed — pass a local --vessel-tracks path")
-            sys.exit(2)
-        logger.info("Fetching vessel tracks from %s", source)
-        r = requests.get(source, timeout=30)
-        r.raise_for_status()
-        return r.json()
-    path = Path(source)
-    if not path.exists():
-        logger.error("vessel tracks file not found: %s", path)
-        sys.exit(2)
-    logger.info("Reading local vessel tracks from %s", path)
-    with open(path, 'r') as f:
-        return json.load(f)
+def iso(t: datetime) -> str:
+    return t.strftime('%Y-%m-%dT%H:%M:%SZ')
 
 
-def parse_iso(ts: str):
-    if not ts:
+def distance_km(lat1, lon1, lat2, lon2):
+    p1, p2 = math.radians(lat1), math.radians(lat2)
+    a = math.sin((p2 - p1) / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(math.radians(lon2 - lon1) / 2) ** 2
+    return 2 * 6371 * math.asin(math.sqrt(a))
+
+
+def position_at(track: list, t: datetime):
+    """Interpolated (lat, lon, point) at time t, or None if no fix is close enough."""
+    pts = sorted(track, key=lambda p: p['msgtime'])
+    before = [p for p in pts if parse_time(p['msgtime']) <= t]
+    after = [p for p in pts if parse_time(p['msgtime']) >= t]
+    if before and after:
+        a, b = before[-1], after[0]
+        span = (parse_time(b['msgtime']) - parse_time(a['msgtime'])).total_seconds()
+        if span > 2 * AIS_WINDOW_MIN * 60:
+            return None
+        f = (t - parse_time(a['msgtime'])).total_seconds() / span if span else 0
+        return (a['latitude'] + f * (b['latitude'] - a['latitude']),
+                a['longitude'] + f * (b['longitude'] - a['longitude']), a)
+    p = (before or after)[-1 if before else 0]
+    if abs((parse_time(p['msgtime']) - t).total_seconds()) > AIS_WINDOW_MIN * 60:
         return None
-    try:
-        return datetime.fromisoformat(ts.replace('Z', '+00:00'))
-    except Exception:
-        return None
+    return p['latitude'], p['longitude'], p
 
 
-# ============================================================================
-# Spatial/temporal matching
-# ============================================================================
+def ais_ships_at(token: str, bbox: list, t: datetime, static: dict, sanctioned: dict) -> list:
+    """Every ship BarentsWatch heard in bbox, positioned at time t."""
+    x0, y0, x1, y1 = bbox
+    w = timedelta(minutes=AIS_WINDOW_MIN)
+    mmsis = barentswatch.fetch_mmsi_in_area(token, [[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]],
+                                            iso(t - w), iso(t + w))
 
-def haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
-    """Great-circle distance in kilometers."""
-    r = 6371.0
-    p1 = math.radians(lat1)
-    p2 = math.radians(lat2)
-    dp = math.radians(lat2 - lat1)
-    dl = math.radians(lon2 - lon1)
-    a = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
-    return 2 * r * math.asin(math.sqrt(a))
+    def one(mmsi):
+        try:
+            pos = position_at(barentswatch.fetch_track(token, mmsi, iso(t - w), iso(t + w)), t)
+        except Exception as exc:  # one bad track shouldn't sink the tile
+            logger.warning("  track %s failed: %s", mmsi, exc)
+            return None
+        if not pos or not (x0 <= pos[1] <= x1 and y0 <= pos[0] <= y1):
+            return None
+        lat, lon, p = pos
+        s = static.get(str(mmsi), {})
+        return {'mmsi': str(mmsi), 'name': p.get('name') or s.get('name') or 'Unknown',
+                'lat': lat, 'lon': lon, 'length_m': s.get('shipLength'),
+                'watch': watch_label(str(mmsi), s.get('imoNumber'), p.get('shipType'), sanctioned)}
 
-
-def project_vessel_position(plat: float, plon: float, ais_dt: datetime,
-                            sar_dt: datetime, speed_knots: float,
-                            course_deg: float) -> tuple:
-    """Dead-reckon an AIS position forward (or backward) to SAR acquisition time.
-
-    Returns (projected_lat, projected_lon, travel_distance_km).
-    """
-    dt_hours = (sar_dt - ais_dt).total_seconds() / 3600.0
-    if speed_knots <= 0.5 or abs(dt_hours) < 0.01:
-        return plat, plon, 0.0
-
-    distance_nm = speed_knots * dt_hours
-    course_rad = math.radians(course_deg)
-
-    # 1 nautical mile = 1/60 degree latitude
-    lat_change = (distance_nm / 60.0) * math.cos(course_rad)
-    lon_change = (distance_nm / 60.0) * math.sin(course_rad) / max(math.cos(math.radians(plat)), 1e-6)
-
-    proj_lat = plat + lat_change
-    proj_lon = plon + lon_change
-    travel_km = abs(distance_nm) * 1.852
-    return proj_lat, proj_lon, travel_km
+    with ThreadPoolExecutor(8) as pool:
+        return [s for s in pool.map(one, mmsis) if s]
 
 
-def find_nearest_ais(detection_lat: float, detection_lon: float,
-                     detection_dt: datetime,
-                     vessels: dict,
-                     radius_km: float,
-                     window_min: int) -> dict | None:
-    """Return the closest AIS vessel after projecting each candidate to the
-    SAR acquisition time using speed + course dead-reckoning.
-
-    Match radius is adaptive: base radius + 10% of projected travel distance,
-    capped at 3× the base radius. This accounts for course/speed uncertainty
-    growing with time offset.
-    """
-    window = timedelta(minutes=window_min)
-    best_km = float('inf')
-    best_match = None
-
-    for mmsi, v in vessels.items():
-        tiers = v.get('tiers') or {}
-        for tier_name in ('realtime', 'tactical', 'strategic'):
-            for p in tiers.get(tier_name, []) or []:
-                plat = p.get('lat')
-                plon = p.get('lon')
-                pt_dt = parse_iso(p.get('timestamp', ''))
-                if plat is None or plon is None or pt_dt is None:
-                    continue
-                if abs(pt_dt - detection_dt) > window:
-                    continue
-
-                speed = p.get('speed') or 0.0
-                course = p.get('course') or 0.0
-                proj_lat, proj_lon, travel_km = project_vessel_position(
-                    plat, plon, pt_dt, detection_dt, speed, course)
-
-                # Adaptive radius: base + 10% of travel, capped at 3× base
-                adaptive_radius = min(radius_km + travel_km * 0.1,
-                                      radius_km * 3.0)
-
-                d_km = haversine_km(detection_lat, detection_lon, proj_lat, proj_lon)
-                if d_km > adaptive_radius:
-                    continue
-                if d_km < best_km:
-                    best_km = d_km
-                    best_match = {
-                        'mmsi': mmsi,
-                        'vessel_name': v.get('name'),
-                        'country': v.get('country'),
-                        'ship_type': v.get('ship_type'),
-                        'distance_km': round(d_km, 3),
-                        'timestamp': p.get('timestamp'),
-                        'speed': p.get('speed'),
-                        'course': p.get('course'),
-                        'ais_position': [round(plat, 5), round(plon, 5)],
-                        'projected_position': [round(proj_lat, 5), round(proj_lon, 5)],
-                        'projection_travel_km': round(travel_km, 2),
-                    }
-                    if best_km < 0.5:
-                        break
-        if best_km < 0.5:
-            break
-
-    return best_match
+def has_coverage(tile: dict, lat: float, lon: float) -> bool:
+    """Did the radar image actually contain data at this spot?"""
+    grid = tile.get('coverage')
+    if not grid:
+        return True
+    x0, y0, x1, y1 = tile['bbox']
+    n = len(grid)
+    r = min(int((y1 - lat) / (y1 - y0) * n), n - 1)
+    c = min(int((lon - x0) / (x1 - x0) * n), n - 1)
+    return grid[r][c] == '1'
 
 
-# ============================================================================
-# Correlation → dark_vessel anomaly records
-# ============================================================================
+def correlate_tile(tile: dict, token: str, static: dict, sanctioned: dict) -> None:
+    t = parse_time(tile['tile_datetime'])
+    ships = [s for s in ais_ships_at(token, tile['bbox'], t, static, sanctioned)
+             if has_coverage(tile, s['lat'], s['lon'])]
+    seen = set()
+    for d in tile['detections']:
+        near = min(((distance_km(d['lat'], d['lon'], s['lat'], s['lon']), s) for s in ships),
+                   key=lambda x: x[0], default=(None, None))
+        if near[0] is not None and near[0] <= MATCH_KM:
+            s = near[1]
+            d['ais'] = {'mmsi': s['mmsi'], 'name': s['name'], 'watch': s['watch'], 'km': round(near[0], 2)}
+            seen.add(s['mmsi'])
+        else:
+            d['ais'] = None
+    tile['ais_ship_count'] = len(ships)
+    tile['watched_in_image'] = [{'mmsi': s['mmsi'], 'name': s['name'], 'watch': s['watch'],
+                                 'length_m': s['length_m'], 'seen': s['mmsi'] in seen}
+                                for s in ships if s['watch']]
+    tile['dark'] = [d for d in tile['detections'] if d['ais'] is None
+                    and d['length_m'] >= DARK_MIN_LENGTH_M and d['peak_db'] >= DARK_MIN_PEAK_DB]
+    tile['correlated'] = True
+    logger.info("  %s: %d AIS ships, %d detections, %d matched, %d dark candidates",
+                tile['tile_datetime'], len(ships), len(tile['detections']),
+                sum(1 for d in tile['detections'] if d['ais']), len(tile['dark']))
 
-def _format_time(iso: str) -> str:
-    dt = parse_iso(iso)
-    if dt is None:
-        return 'Unknown'
-    return dt.strftime('%b %d, %H:%M')
-
-
-def correlate(tile_records: list, vessels: dict,
-              radius_km: float, window_min: int) -> tuple:
-    """Walk per-tile CFAR detections, match vs AIS, split into
-    (dark_vessel anomaly records, match stats).
-    """
-    anomalies: list = []
-    total_detections = 0
-    matched_count = 0
-
-    for record in tile_records:
-        tile_dt = parse_iso(record.get('tile_datetime', ''))
-        for det in record.get('detections', []) or []:
-            total_detections += 1
-            lat = det.get('lat')
-            lon = det.get('lon')
-            if lat is None or lon is None or tile_dt is None:
-                continue
-
-            match = find_nearest_ais(lat, lon, tile_dt, vessels,
-                                     radius_km=radius_km, window_min=window_min)
-
-            # Enrich detection in-place with match status
-            if match is not None:
-                matched_count += 1
-                det['matched_ais'] = True
-                det['nearest_ais_km'] = match['distance_km']
-                det['matched_vessel'] = {
-                    'mmsi': match['mmsi'],
-                    'name': match.get('vessel_name'),
-                    'country': match.get('country'),
-                    'ais_position': match.get('ais_position'),
-                    'projected_position': match.get('projected_position'),
-                    'projection_travel_km': match.get('projection_travel_km'),
-                }
-                continue  # Known vessel — not a dark vessel
-
-            det['matched_ais'] = False
-            det['nearest_ais_km'] = None
-            det['matched_vessel'] = None
-
-            # No AIS within radius — emit dark_vessel anomaly
-            anomalies.append({
-                'anomaly_type': 'dark_vessel',
-                'severity': det.get('severity') or 'high',
-                'mmsi': None,
-                'vessel_name': 'Unknown',
-                'country': 'Unknown',
-                'detected_at': record.get('tile_datetime'),
-                'formatted_time': _format_time(record.get('tile_datetime', '')),
-                'details': {
-                    'detection': {
-                        'lat': lat,
-                        'lon': lon,
-                        'confidence_db': det.get('confidence_db'),
-                        'intensity_db': det.get('intensity_db'),
-                        'estimated_length_m': det.get('estimated_length_m'),
-                        'blob_size_pixels': det.get('blob_size_pixels'),
-                    },
-                    'tile_id': record.get('tile_id'),
-                    'tile_zone': record.get('zone'),
-                    'tile_datetime': record.get('tile_datetime'),
-                    'nearest_ais_km': None,
-                    'search_radius_km': radius_km,
-                    'ais_search_window_min': window_min,
-                    # Duplicate into last_position so the existing
-                    # _anomaly_position() helper in app.py picks it up for
-                    # SAR coverage enrichment and map panning.
-                    'last_position': {'lat': lat, 'lon': lon},
-                },
-                'description': (
-                    f"Vessel detected on SAR with no AIS signal within "
-                    f"{radius_km:g} km "
-                    f"(confidence {det.get('confidence_db')}σ, "
-                    f"~{det.get('estimated_length_m')} m)"
-                ),
-            })
-
-    # Newest first
-    anomalies.sort(key=lambda a: a.get('detected_at', ''), reverse=True)
-    return anomalies, total_detections, matched_count
-
-
-# ============================================================================
-# Main
-# ============================================================================
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description=__doc__,
-                                 formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('--vessel-tracks', default=DEFAULT_VESSEL_TRACKS_URL,
-                    help='URL or local path to vessel_tracks.json')
-    ap.add_argument('--radius-km', type=float, default=DEFAULT_SEARCH_RADIUS_KM,
-                    help=f'AIS match radius km (default: {DEFAULT_SEARCH_RADIUS_KM})')
-    ap.add_argument('--window-min', type=int, default=DEFAULT_SEARCH_WINDOW_MIN,
-                    help=f'AIS match time window minutes ± (default: {DEFAULT_SEARCH_WINDOW_MIN})')
-    ap.add_argument('--dry-run', action='store_true',
-                    help='Run correlation but do not write dark_vessels.json')
-    args = ap.parse_args()
+    if not DETECTIONS_PATH.exists():
+        logger.error("%s not found; run detect_vessels_cfar.py first", DETECTIONS_PATH)
+        return 1
+    data = json.loads(DETECTIONS_PATH.read_text())
+    todo = [t for t in data.get('tiles', []) if not t.get('correlated')]
+    if todo:
+        token = barentswatch.get_token()
+        static = {str(v['mmsi']): v for v in barentswatch.fetch_latest(token)}  # IMO + length
+        sanctioned = load_shadow_fleet()
+        for tile in todo:
+            correlate_tile(tile, token, static, sanctioned)
+        DETECTIONS_PATH.write_text(json.dumps(data, indent=1))
 
-    logger.info("=" * 60)
-    logger.info("AIS-SAR correlation — radius %.1f km, window ±%d min",
-                args.radius_km, args.window_min)
-    logger.info("=" * 60)
-
-    det_payload = load_detections()
-    tile_records = det_payload.get('tiles', []) or []
-    total_before = det_payload.get('total_detections_in_history', 0)
-    logger.info("Loaded detections for %d tiles (total %d detections)",
-                len(tile_records), total_before)
-
-    tracks = load_vessel_tracks(args.vessel_tracks)
-    vessels = tracks.get('vessels') or {}
-    logger.info("Loaded %d vessels from AIS tracks (last_updated: %s)",
-                len(vessels), tracks.get('last_updated'))
-
-    anomalies, total_detections, matched = correlate(
-        tile_records, vessels,
-        radius_km=args.radius_km,
-        window_min=args.window_min,
-    )
-    dark_candidates = total_detections - matched
-
-    logger.info("=" * 60)
-    logger.info("Results:")
-    logger.info("  Total detections:       %d", total_detections)
-    logger.info("  Matched to AIS:         %d", matched)
-    logger.info("  Dark vessel candidates: %d", dark_candidates)
-    logger.info("=" * 60)
-
-    if args.dry_run:
-        logger.info("[DRY RUN] Not writing dark_vessels.json")
-        return 0
-
-    DARK_VESSELS_DIR.mkdir(parents=True, exist_ok=True)
-    payload = {
-        'last_updated': datetime.now(timezone.utc).isoformat().replace('+00:00', 'Z'),
-        'source': 'satellite_monitor.yml CFAR correlation',
-        'tiles_analyzed': len(tile_records),
-        'total_detections': total_detections,
-        'matched_to_ais': matched,
-        'dark_vessel_candidates': dark_candidates,
-        'search_radius_km': args.radius_km,
-        'ais_search_window_min': args.window_min,
-        'anomalies': anomalies,
-    }
-    tmp = DARK_VESSELS_PATH.with_suffix('.json.tmp')
-    with open(tmp, 'w') as f:
-        json.dump(payload, f, indent=2)
-    tmp.replace(DARK_VESSELS_PATH)
-    logger.info("Wrote %s — %d dark vessel anomalies", DARK_VESSELS_PATH, len(anomalies))
-
-    # Write enriched detections back (now includes matched_ais, nearest_ais_km,
-    # matched_vessel per detection). The tile_records list was mutated in-place
-    # by correlate().
-    det_payload['correlated_at'] = payload['last_updated']
-    det_payload['matched_to_ais'] = matched
-    det_payload['dark_vessel_candidates'] = dark_candidates
-    tmp_det = DETECTIONS_PATH.with_suffix('.json.tmp')
-    with open(tmp_det, 'w') as f:
-        json.dump(det_payload, f, indent=2)
-    tmp_det.replace(DETECTIONS_PATH)
-    logger.info("Wrote enriched %s — %d matched, %d dark", DETECTIONS_PATH, matched, dark_candidates)
+    cutoff = datetime.now(timezone.utc) - timedelta(days=PAGE_DAYS)
+    passes = [{
+        'time': t['tile_datetime'], 'bbox': t['bbox'],
+        'ais_ships': t.get('ais_ship_count', 0),
+        'detections': len(t['detections']),
+        'matched': sum(1 for d in t['detections'] if d.get('ais')),
+        'watched': t.get('watched_in_image', []),
+        'dark': [{k: d[k] for k in ('lat', 'lon', 'length_m', 'peak_db')} for d in t.get('dark', [])],
+    } for t in data.get('tiles', []) if t.get('correlated') and parse_time(t['tile_datetime']) >= cutoff
+        and any('1' in row for row in t.get('coverage', ['1']))]
+    RADAR_PATH.write_text(json.dumps({'updated': iso(datetime.now(timezone.utc)), 'passes': passes},
+                                     separators=(',', ':')))
+    logger.info("Wrote %s: %d radar passes, %d dark candidates", RADAR_PATH.name, len(passes),
+                sum(len(p['dark']) for p in passes))
     return 0
 
 

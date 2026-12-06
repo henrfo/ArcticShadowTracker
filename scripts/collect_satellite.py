@@ -95,7 +95,10 @@ FALLBACK_ZONES = [
 
 # Defaults (overridable via CLI)
 DEFAULT_TILES = 5
-DEFAULT_RESOLUTION_M = 20
+# 40 m: the detector (detect_vessels_cfar.py) is tuned for it. A 250 m tanker is
+# ~6x2 px; averaging 4x4 native pixels also suppresses speckle. Tested 2026-12-06:
+# all 11 ships >= 100 m found in 11 test boxes. Finer pixels raised false alarms.
+DEFAULT_RESOLUTION_M = 40
 DEFAULT_DAYS_BACK = 7
 
 # Retention / quota constants
@@ -637,8 +640,14 @@ def _tile_entry(tile_path: str, tile_info: dict, thumbnail_path: str | None = No
     If a thumbnail was generated, its basename is included too. The zone label
     (if tile_info was tagged by select_tiles_from_zones) is persisted so the
     dashboard viewer and validator can show which high-value zone a tile came from.
+
+    The bbox MUST be the one used for the download (see download_sentinel1_tile):
+    the detector maps pixels to lat/lon with it. Saving the full scene footprint
+    while downloading only the ~55 km hotspot box stretched every image ~5x and
+    put all detections in the wrong place (fixed 2026-12-06).
     """
-    bbox = _scene_bbox(tile_info)
+    target_bbox = tile_info.get('_target_bbox')
+    bbox = _bbox_from_list(target_bbox) if target_bbox else _scene_bbox(tile_info)
     entry = {
         'id': tile_info.get('id', 'unknown'),
         'filename': Path(tile_path).name,

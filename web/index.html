@@ -40,6 +40,8 @@
   dialog a { color:var(--fg); } dialog button { background:none; border:1px solid var(--line); color:var(--fg);
            padding:6px 14px; border-radius:4px; cursor:pointer; float:right; }
   .leaflet-tooltip { background:#1b1b1b; color:var(--fg); border:1px solid var(--line); }
+  .radar-dark { width:12px; height:12px; border:2px solid var(--sanctioned); background:rgba(229,83,75,.25); }
+  .square { width:9px; height:9px; margin-top:7px; border:2px solid var(--sanctioned); }
   @media (max-width: 800px) {
     header { padding:20px; } nav a { margin-left:14px; }
     main { grid-template-columns:1fr; height:auto; }
@@ -71,9 +73,13 @@
         Russian- and Chinese-flagged ships, and tankers under flags typical of the shadow fleet.</li>
     <li><b>AIS off:</b> a ship counts as dark when it stops transmitting while Norwegian coast stations
         should still hear it. Ships that simply sail out of range are not flagged.</li>
+    <li><b>Radar:</b> Sentinel-1 satellite radar images (Copernicus) are checked against AIS positions at the
+        moment of each image. A large, bright object with no AIS nearby is listed as "on radar, no AIS".
+        Near the edge of Norwegian AIS coverage this can also be a ship whose AIS we simply don't receive.</li>
     <li><b>Data:</b> AIS from <a href="https://www.barentswatch.no/">BarentsWatch</a> / Norwegian Coastal
         Administration (NLOD). Sanctions data from <a href="https://www.opensanctions.org/">OpenSanctions</a>
-        (CC BY-NC 4.0). Map tiles © Esri. Updated several times a day; positions are as broadcast by the ships.</li>
+        (CC BY-NC 4.0). Radar: Copernicus Sentinel-1 (ESA). Map tiles © Esri. Updated several times a day;
+        positions are as broadcast by the ships.</li>
   </ul>
   <p><a href="https://github.com/henrfo/ArcticShadowTracker">Source on GitHub</a></p>
 </dialog>
@@ -95,9 +101,13 @@ function sources(s) {
                                    .filter(Boolean).map(([, n]) => n));
   return names.size ? `sanctioned (${[...names].join(', ')})` : 'on shadow-fleet list';
 }
+const seenOnRadar = {};   // mmsi -> time of latest radar pass that saw the ship
+const hhmm = iso => new Date(iso).toISOString().slice(11, 16) + ' UTC';
+
 function why(s) {
   const parts = [s.ship_type.split(',')[0], `${s.country} flag`];
   if (s.watch === 'sanctioned') parts.push(sources(s.sanction_sources));
+  if (seenOnRadar[s.mmsi]) parts.push(`radar ✓ ${ago(seenOnRadar[s.mmsi])}`);
   if (Date.now() - new Date(s.last.time) > 2 * 3600e3) parts.push(`heard ${ago(s.last.time)}`);
   return parts.join(' · ');
 }
@@ -134,7 +144,43 @@ function section(title, ships, empty, extra) {
   ships.forEach(s => list.appendChild(row(s, extra && extra(s))));
 }
 
-fetch('watch.json', { cache: 'no-store' }).then(r => r.json()).then(data => {
+const getJSON = url => fetch(url, { cache: 'no-store' }).then(r => r.ok ? r.json() : null);
+
+function drawRadar(radar) {
+  const dark = [];
+  (radar ? radar.passes : []).forEach(p => {
+    const [x0, y0, x1, y1] = p.bbox;
+    L.rectangle([[y0, x0], [y1, x1]], { color: '#8d8d8d', weight: 1, opacity: .5, fill: false, dashArray: '2 4' })
+      .bindTooltip(`Radar image ${hhmm(p.time)} (${ago(p.time)})<br>${p.matched} detections matched to AIS · ${p.dark.length} without AIS`)
+      .addTo(map);
+    p.watched.forEach(w => { if (w.seen && !(seenOnRadar[w.mmsi] > p.time)) seenOnRadar[w.mmsi] = p.time; });
+    p.dark.forEach(d => {
+      const m = L.marker([d.lat, d.lon], { icon: L.divIcon({ className: 'radar-dark', iconSize: [12, 12] }) })
+        .bindTooltip(`On radar ${hhmm(p.time)}, no AIS<br>~${d.length_m} m object`).addTo(map);
+      dark.push({ ...d, time: p.time, marker: m });
+    });
+  });
+  return dark.sort((a, b) => b.time.localeCompare(a.time));
+}
+
+function radarSection(dark) {
+  const list = document.getElementById('list');
+  const h = document.createElement('h2');
+  h.textContent = `On radar, no AIS · last 7 days (${dark.length})`;
+  list.appendChild(h);
+  if (!dark.length) list.insertAdjacentHTML('beforeend', '<div class="empty">None in the latest radar images.</div>');
+  dark.forEach(d => {
+    const el = document.createElement('div');
+    el.className = 'row';
+    el.innerHTML = `<span class="square"></span><div><div class="name">Unidentified ~${d.length_m} m object</div>
+      <div class="why">Seen on radar ${hhmm(d.time)} (${ago(d.time)}), no AIS signal nearby</div></div><div class="dest"></div>`;
+    el.onclick = () => { map.setView(d.marker.getLatLng(), 10); d.marker.openTooltip(); };
+    list.appendChild(el);
+  });
+}
+
+Promise.all([getJSON('watch.json'), getJSON('radar.json').catch(() => null)]).then(([data, radar]) => {
+  const radarDark = drawRadar(radar);
   const fresh = Date.now() - new Date(data.updated) < 3 * 3600e3;
   document.getElementById('status').style.background = fresh ? '#3fb950' : '#d29922';
   document.getElementById('updated').textContent = `Updated ${ago(data.updated)}.`;
@@ -158,6 +204,7 @@ fetch('watch.json', { cache: 'no-store' }).then(r => r.json()).then(data => {
   const dark = data.ships.filter(s => s.dark).sort((a, b) => b.dark.now - a.dark.now);
   section('AIS off · last 48 h', dark, 'None right now. All watched ships in coast-station range are transmitting.',
           s => darkText(s.dark));
+  radarSection(radarDark);
   for (const label of Object.keys(LABELS)) {
     const ships = data.ships.filter(s => !s.dark && s.watch === label);
     if (ships.length || label !== 'shadow_flag_tanker') section(LABELS[label], ships);
