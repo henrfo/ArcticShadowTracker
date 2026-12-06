@@ -50,18 +50,30 @@ def gh(*args) -> str:
     return subprocess.run(['gh', *args, '--repo', REPO], check=True, capture_output=True, text=True).stdout.strip()
 
 
+def duration(minutes: float) -> str:
+    return f"{minutes:.0f} min" if minutes < 90 else f"{minutes / 60:.0f} h"
+
+
 def infra_sentence(c: dict) -> str:
-    what = {'slow': f"moved at {c['speed_min']}-{c['speed_max']} kn for {c['minutes']} min",
-            'slowdown': f"slowed sharply from {c.get('from_kn')} kn", 'repeated': f"crossed it {c.get('crossings')} times"}
-    parts = [what[t] for t in ('slowdown', 'slow', 'repeated') if t in c['types']]
+    """Plain description of what the ship did over the cable/pipeline, with its context."""
     lines = ' and '.join(c['lines'])
-    s = f"{' and '.join(parts)} directly over {lines}"
-    if c.get('speed_before') and c['speed_before'] >= 7:
-        s += f", in the middle of a {c['speed_before']:.0f} kn transit"
-    stop = c.get('stopped_after')
-    if stop and stop.get('near'):
+    parts = []
+    if 'slowdown' in c['types'] and c.get('from_kn'):
+        parts.append(f"slowed sharply from {c['from_kn']:.0f} kn")
+    if c.get('slow_minutes'):
+        parts.append(f"spent {duration(c['slow_minutes'])} at {c['speed_min']}-{c['speed_max']} kn directly over {lines}")
+    if 'repeated' in c['types'] and c.get('crossings'):
+        parts.append(f"crossed {'them' if len(c['lines']) > 1 else 'it'} {c['crossings']} times"
+                     + (f" over {duration(c['minutes'])}" if c['minutes'] >= 90 else ''))
+    s = ' and '.join(parts)
+    stop = c.get('stopped_after') or {}
+    in_transit_before = (c.get('speed_before') or 0) >= 7
+    in_transit_after = (c.get('speed_after') or 0) >= 7 and not stop
+    if in_transit_before and in_transit_after:
+        s += f", in the middle of a {c['speed_before']:.0f} kn transit; it then continued at {c['speed_after']:.0f} kn"
+    elif stop.get('near'):
         s += f"; it then stopped near {stop['near']}"
-    elif c.get('speed_after') and c['speed_after'] >= 7:
+    elif in_transit_after:
         s += f"; it then continued at {c['speed_after']:.0f} kn"
     return s
 

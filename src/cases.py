@@ -71,10 +71,10 @@ def update_from_infra(cases: list, events: list) -> int:
     changes = 0
     for e in events:
         case_id = f"{e['mmsi']}-infra-{e['start'][:16].replace('-', '').replace(':', '')}"
-        fields = {k: e[k] for k in ('types', 'lines', 'line_kinds', 'minutes', 'speed_min', 'speed_max', 'from_kn',
+        fields = {k: e[k] for k in ('types', 'lines', 'line_kinds', 'minutes', 'slow_minutes', 'speed_min', 'speed_max', 'from_kn',
                                     'crossings', 'nav_status', 'track', 'speed_before', 'speed_after', 'stopped_after')}
         if case_id in by_id:
-            if by_id[case_id].get('minutes') != e['minutes']:
+            if any(by_id[case_id].get(k) != v for k, v in fields.items()):
                 by_id[case_id].update(fields, end=e['end'])
                 changes += 1
             continue

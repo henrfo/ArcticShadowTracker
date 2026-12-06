@@ -185,18 +185,33 @@ def find_events(ship: dict, track: list) -> list:
             m['crossings'] = max(m.get('crossings', 0), e.get('crossings', 0))
             m['from_kn'] = m.get('from_kn') or e.get('from_kn')
         else:
-            merged.append({**e, 'types': {e['type']}})
+            merged.append({**e, 'types': {e['type']}, 'slow_spans': [], 'slow_speeds': []})
+        if e['type'] in ('slow', 'slowdown'):
+            merged[-1]['slow_spans'].append((e['start'], e['end']))
+            merged[-1]['slow_speeds'] += [q.get('speedOverGround') or 0 for q in e['pts']]
+
+    def union_minutes(spans):          # overlapping slow periods count once
+        total, cur = 0.0, None
+        for a, b in sorted(spans):
+            if cur and a <= cur[1]:
+                cur = (cur[0], max(cur[1], b))
+            else:
+                if cur: total += (cur[1] - cur[0]).total_seconds()
+                cur = (a, b)
+        if cur: total += (cur[1] - cur[0]).total_seconds()
+        return round(total / 60)
 
     out = []
     for e in merged:
-        speeds = [q.get('speedOverGround') or 0 for q in e['pts']]
+        speeds = e['slow_speeds'] or [q.get('speedOverGround') or 0 for q in e['pts']]   # speeds while slow over the line
         first = e['pts'][0]
         out.append({
             'mmsi': ship['mmsi'], 'name': ship['name'], 'watch': ship['watch'], 'country': ship['country'],
             'imo': ship.get('imo'), 'ship_type': ship.get('ship_type'), 'length_m': ship.get('length_m'),
             'destination': ship.get('destination'), 'sanction_sources': ship.get('sanction_sources'),
             'start': e['start'].strftime('%Y-%m-%dT%H:%M:%SZ'), 'end': e['end'].strftime('%Y-%m-%dT%H:%M:%SZ'),
-            'minutes': round((e['end'] - e['start']).total_seconds() / 60),
+            'minutes': round((e['end'] - e['start']).total_seconds() / 60),   # whole span of the event
+            'slow_minutes': union_minutes(e['slow_spans']),                    # time spent slow over the line(s)
             'types': sorted(e['types']), 'lines': sorted(e['lines']), 'line_kinds': sorted(e['kinds']),
             'speed_min': round(min(speeds), 1), 'speed_max': round(max(speeds), 1),
             'from_kn': e.get('from_kn'), 'crossings': e.get('crossings'),

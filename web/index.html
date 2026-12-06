@@ -63,7 +63,7 @@
 <header>
   <div>
     <h1><a href="./" title="Reload with the latest data"><span class="status" id="status"></span>Arctic Shadow Tracker</a></h1>
-    <div class="sub">Watches Russian, Chinese and shadow-fleet ships off Norway and investigates the ones that switch AIS off. <span id="updated"></span></div>
+    <div class="sub">Watches Russian, Chinese and shadow-fleet ships off Norway and checks what their AIS claims against satellite images, other receivers and the sanctions record. <span id="updated"></span></div>
   </div>
   <nav><a id="about-link">About</a></nav>
 </header>
@@ -76,27 +76,32 @@
 <dialog id="about">
   <button onclick="this.closest('dialog').close()">Close</button>
   <h3>About</h3>
-  <p>Arctic Shadow Tracker watches Russian, Chinese and shadow-fleet ships off the Norwegian coast. When one
-     switches off its AIS transponder, it opens a case and checks satellite images taken during the silence
-     to see whether the ship is still there.</p>
+  <p>Arctic Shadow Tracker watches Russian, Chinese and shadow-fleet ships off the Norwegian coast and checks what
+     their AIS claims: that they are transmitting, that they are where they say, who they are, and what they do over
+     subsea cables and pipelines. Anything that doesn't hold up becomes a case with the evidence.</p>
   <ul>
-    <li><b>Which ships:</b> vessels on sanctions and shadow-fleet lists (matched by IMO number),
-        Russian- and Chinese-flagged ships, and tankers under flags typical of the shadow fleet.</li>
-    <li><b>Going dark:</b> AIS silent for over 3 hours while Norwegian coast stations should still hear the ship.
-        Ships that simply sail out of range are not counted.</li>
-    <li><b>Satellite check:</b> Sentinel-1 is a radar satellite: it sees ships as bright spots, day and night and through
-        cloud. For each Sentinel-1 image taken during the silence, the expected position is estimated
-        (between where the ship went silent and where it reappeared, or projected from its last speed and course).
-        Other ships that were transmitting AIS are removed; a remaining ship-sized object near the expected
-        spot is reported as "a ship is there without AIS".</li>
+    <li><b>Which ships:</b> vessels on sanctions and shadow-fleet lists (matched by IMO number), Russian- and
+        Chinese-flagged ships, and tankers under flags typical of the shadow fleet.</li>
+    <li><b>Going dark:</b> only counted where Norwegian receivers reliably hear every ship: inside Norwegian
+        territorial waters (or within 15 km of them) or near offshore platforms, silent for over 3 hours while other
+        ships right there were still heard. Offshore, a merchant ship with a steady track that the AIS satellites stop
+        hearing for 12 hours inside Norway's zones, while they still hear ships around it. Near the Danish side,
+        cases are checked against Danish AIS and cleared if Danish stations heard the ship.</li>
+    <li><b>Is it where it says?</b> Each time a Sentinel-1 satellite image covers a sanctioned ship in Norwegian
+        waters, its AIS position at that second is compared with the image. Sentinel-1 is a radar satellite that sees
+        ships day and night and through cloud. Two images in a row with no ship at the broadcast position open a case.</li>
+    <li><b>During a silence:</b> satellite images taken while a ship was silent are checked where it should have
+        been; ships that were transmitting are ruled out, and a remaining ship-sized object is reported.</li>
     <li><b>Cables and pipelines:</b> ships cross them all the time. A watched ship moving under 4 kn over one for
         30 minutes or more, slowing sharply right at a crossing, or crossing the same one back and forth is recorded,
         with what it did before and after. About once a week; a record of behaviour, not a finding of intent.</li>
-    <li><b>Identity:</b> sanctioned ships are shown with the names and flags they were sanctioned under. IMO numbers
-        are checked; flag registries reported as fraudulent are marked.</li>
+    <li><b>Identity:</b> sanctioned ships are shown with the names and flags on their sanctions records. IMO numbers
+        are checked; flag registries reported as fraudulent are marked; ships whose AIS reports impossible speeds or
+        jumps are marked as unreliable rather than taken at face value.</li>
     <li><b>Data:</b> AIS from <a href="https://www.barentswatch.no/">BarentsWatch</a> / Norwegian Coastal
-        Administration (NLOD). Sanctions data from <a href="https://www.opensanctions.org/">OpenSanctions</a>
-        (CC BY-NC 4.0). Satellite images: Copernicus Sentinel-1 (ESA). Map tiles © Esri.</li>
+        Administration (NLOD) and the Danish Maritime Authority. Sanctions data from
+        <a href="https://www.opensanctions.org/">OpenSanctions</a> (CC BY-NC 4.0). Satellite images: Copernicus
+        Sentinel-1 (ESA). Map tiles © Esri. A weekly summary is posted as a GitHub issue.</li>
   </ul>
   <p><a href="https://github.com/henrfo/ArcticShadowTracker">Source on GitHub</a><br>Made by .</p>
 </dialog>
@@ -119,7 +124,7 @@ function ago(iso) {
 }
 function sanctionedBy(s) {
   const n = new Set((s || '').split(';').map(d => Object.entries(SOURCES).find(([p]) => d.startsWith(p))).filter(Boolean).map(([, v]) => v));
-  return n.size ? `sanctioned (${[...n].join(', ')})` : 'on shadow-fleet list';
+  return n.size ? `sanctioned by ${[...n].join(', ')}` : 'on shadow-fleet list';
 }
 
 // ---------- map ----------
@@ -153,7 +158,7 @@ function showCase(c) {
   if (c.kind === 'over_infrastructure') {
     const pts = c.track.slice();
     L.polyline(c.track, { color: css('alert'), weight: 4, opacity: .9 }).addTo(evidence);
-    tag(c.track[0], `${when(c.since)}: ${c.speed_min}-${c.speed_max} kn over ${c.lines.join(', ')}`, css('alert')).addTo(evidence);
+    tag(c.track[0], `${when(c.since)}: ${c.speed_min}-${c.speed_max} kn while over ${c.lines.join(', ')}`, css('alert')).addTo(evidence);
     if (c.stopped_after) {
       const p = [c.stopped_after.lat, c.stopped_after.lon]; pts.push(p);
       L.circleMarker(p, { radius: 8, color: css('ok'), weight: 2, fill: false }).addTo(evidence);
@@ -226,16 +231,23 @@ function caseRow(c) {
                : ['dark', c.status === 'lost' ? 'not heard again' : 'silent'];
   head.append(dot, el('span', 'name', c.name), el('span', 'pill ' + status[0], status[1]));
   r.appendChild(head);
-  const who = [LABEL[c.watch], c.ship_type && c.ship_type.split(',')[0].toLowerCase(), `${c.country} flag`].filter(Boolean).join(' ');
-  r.appendChild(el('div', 'line', `${who}${c.watch === 'sanctioned' ? ', ' + sanctionedBy(c.sanction_sources) : ''}`));
+  const type = (c.ship_type || 'Ship').split(',')[0];
+  r.appendChild(el('div', 'line', `${type.startsWith('Reserved') ? 'Ship' : type}, ${c.country} flag` +
+    (c.watch === 'sanctioned' ? ', ' + sanctionedBy(c.sanction_sources) : '')));
   if (c.kind === 'over_infrastructure') {
-    const did = [c.types.includes('slowdown') && c.from_kn ? `slowed sharply from ${c.from_kn} kn` : null,
-                 `moved at ${c.speed_min}-${c.speed_max} kn for ${Math.round(c.minutes)} min`,
-                 c.types.includes('repeated') && c.crossings ? `crossed it ${c.crossings} times` : null].filter(Boolean);
-    let ctx = c.speed_before >= 7 ? ` in the middle of a ${Math.round(c.speed_before)} kn transit` : '';
-    ctx += c.stopped_after?.near ? `; then stopped near ${c.stopped_after.near}`
-         : c.speed_after >= 7 ? `; then continued at ${Math.round(c.speed_after)} kn` : '';
-    r.appendChild(el('div', 'line', `${when(c.since)}: ${did.join(', ')} directly over ${c.lines.join(' and ')}${ctx}.`));
+    const dur = m => m < 90 ? `${Math.round(m)} min` : `${Math.round(m / 60)} h`;
+    const lines = c.lines.join(' and ');
+    const did = [c.types.includes('slowdown') && c.from_kn ? `slowed sharply from ${Math.round(c.from_kn)} kn` : null,
+                 c.slow_minutes ? `spent ${dur(c.slow_minutes)} at ${c.speed_min}-${c.speed_max} kn directly over ${lines}` : null,
+                 c.types.includes('repeated') && c.crossings
+                   ? `crossed ${c.lines.length > 1 ? 'them' : 'it'} ${c.crossings} times${c.minutes >= 90 ? ' over ' + dur(c.minutes) : ''}` : null
+                ].filter(Boolean).join(' and ');
+    const stop = c.stopped_after || {};
+    const before = (c.speed_before || 0) >= 7, after = (c.speed_after || 0) >= 7 && !c.stopped_after;
+    const ctx = before && after ? `, in the middle of a ${Math.round(c.speed_before)} kn transit; it then continued at ${Math.round(c.speed_after)} kn`
+              : stop.near ? `; it then stopped near ${stop.near}`
+              : after ? `; it then continued at ${Math.round(c.speed_after)} kn` : '';
+    r.appendChild(el('div', 'line', `${when(c.since)}: ${did}${ctx}.`));
     (c.satellite_checks || []).filter(x => x.verdict !== 'no_coverage').forEach(x => r.appendChild(el('div', 'line',
       `Satellite image ${when(x.time)}: ${x.verdict === 'confirmed' ? 'ship seen at its AIS position' : 'no ship at its AIS position'}`)));
   } else if (c.kind === 'identity') {
@@ -294,17 +306,20 @@ function shipRow(s, marker, v) {
   const dot = el('span', 'dot'); dot.style.background = css(s.watch);
   head.append(dot, el('span', 'name', s.name));
   r.appendChild(head);
-  const bits = [s.ship_type.split(',')[0], `${s.country} flag`];
+  const id = s.identity || {};
+  const unreliable = (s.last.speed || 0) > 30 || (id.position_jumps || 0) > 0;     // impossible speeds or jumps
+  const type = s.ship_type.split(',')[0];
+  const bits = [type.startsWith('Reserved') ? 'type not given' : type, `${s.country} flag`];
   if (s.watch === 'sanctioned') bits.push(sanctionedBy(s.sanction_sources));
-  if (s.last.speed != null) bits.push(`${Math.round(s.last.speed)} kn`);
+  if (s.last.speed != null && !unreliable) bits.push(`${Math.round(s.last.speed)} kn`);
   if (Date.now() - new Date(s.last.time) > 2 * 3600e3) bits.push(`last heard ${ago(s.last.time)}`);
   r.appendChild(el('div', 'line', bits.join(' · ')));
-  const id = s.identity || {};
   const facts = [];
-  if (id.known_as?.length) facts.push(`sanctioned as ${id.known_as.slice(0, 3).join(', ')}`);
-  if (id.flags_on_record?.length) facts.push(`flags on record: ${id.flags_on_record.join(', ')}`);
+  if (id.known_as?.length) facts.push(`listed as ${id.known_as.slice(0, 3).join(', ')}`);
+  const earlier = (id.flags_on_record || []).filter(f => f !== s.country);
+  if (earlier.length) facts.push(`earlier flags: ${earlier.join(', ')}`);
   if (id.false_flag) facts.push(`flag registry (${id.false_flag}) reported as fraudulent`);
-  if (id.position_jumps) facts.push(`AIS seen in two places at once ${id.position_jumps}x in 48 h`);
+  if (unreliable) facts.push('AIS data unreliable (impossible speeds or position jumps)');
   if (facts.length) r.appendChild(el('div', 'line', facts.join(' · ')));
   const sat = satelliteLine(v);
   if (sat) r.appendChild(el('div', sat[0], sat[1]));
@@ -316,7 +331,7 @@ function render(watch, cases, verified, seen) {
   $('status').style.background = Date.now() - new Date(watch.updated) < 3 * 3600e3 ? css('ok') : '#d29922';
   const satTimes = Object.values(verified).flatMap(v => v.checks.map(c => c.time)).sort();
   $('updated').textContent = `AIS checked ${ago(watch.updated)}` +
-    (satTimes.length ? `, latest satellite image checked from ${when(satTimes[satTimes.length - 1])}.` : '.');
+    (satTimes.length ? `; newest satellite image checked: ${when(satTimes[satTimes.length - 1])}.` : '.');
   const list = $('list');
 
   // the last 7 days in numbers
