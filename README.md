@@ -4,7 +4,7 @@ Watches Russian, Chinese and shadow-fleet ships off Norway and investigates the 
 when a watched ship goes dark it opens a case, checks satellite radar images taken during the silence
 ("is the ship still there?"), and posts the findings as a GitHub issue. Made by .
 
-**Live:** https://henrfo.github.io/ArcticShadowTracker/
+**Live:** https://arcticshadowtracker.eu (mirror: https://henrfo.github.io/ArcticShadowTracker/)
 
 ## How it works
 

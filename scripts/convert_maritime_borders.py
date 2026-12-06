@@ -71,10 +71,10 @@ def convert_maritime_zones():
                     json.dump(geojson, f)
 
                 file_size = output_file.stat().st_size / 1024
-                print(f"  ✓ Saved {len(features)} features to {output_file.name} ({file_size:.1f} KB)\n")
+                print(f"  Saved {len(features)} features to {output_file.name} ({file_size:.1f} KB)\n")
 
         except Exception as e:
-            print(f"  ✗ Error converting {layer_name}: {e}\n")
+            print(f"  Error converting {layer_name}: {e}\n")
 
     print("Conversion complete!")
 

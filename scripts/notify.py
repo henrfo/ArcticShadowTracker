@@ -21,7 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from src import cases as case_store
 
 REPO = os.getenv('GITHUB_REPOSITORY', 'henrfo/ArcticShadowTracker')
-PAGE = 'https://henrfo.github.io/ArcticShadowTracker/'
+PAGE = 'https://arcticshadowtracker.eu'
 LABELS = {'sanctioned': 'sanctioned / shadow fleet', 'russia': 'Russian', 'china': 'Chinese',
           'shadow_flag_tanker': 'tanker under a shadow-fleet flag'}
 DRY = '--dry-run' in sys.argv
@@ -75,26 +75,26 @@ def radar_text(c: dict, r: dict) -> str:
     others = r.get('other_ships_with_ais', 0)
     if r['verdict'] == 'found' and r['echo']['km_from_expected'] > 5:
         e = r['echo']
-        return (f"🛰️ Satellite image {t}: an unidentified ~{e['length_m']} m object with no AIS {e['km_from_expected']} km from the "
+        return (f"Satellite image {t}: an unidentified ~{e['length_m']} m object with no AIS {e['km_from_expected']} km from the "
                 f"projected position ({place(e['lat'], e['lon'])}). Wide search ({r['radius_km']:.0f} km), so this could "
                 f"be another ship; weak evidence on its own.")
     if r['verdict'] == 'found':
         e = r['echo']
-        return (f"🛰️ **Satellite image {t}: a ship is there without AIS.** A ~{e['length_m']} m object, "
+        return (f"**Satellite image {t}: a ship is there without AIS.** A ~{e['length_m']} m object, "
                 f"{e['km_from_expected']} km from where {c['name']} should be ({place(e['lat'], e['lon'])}). "
                 f"{others} other ship{'s were' if others != 1 else ' was'} transmitting in the image and {'are' if others != 1 else 'is'} excluded. "
                 f"Likely {c['name']} with its transponder off.")
     if r['verdict'] == 'not_found':
-        return (f"🛰️ Satellite image {t}: nothing ship-sized without AIS within {r['radius_km']:.0f} km of where "
+        return (f"Satellite image {t}: nothing ship-sized without AIS within {r['radius_km']:.0f} km of where "
                 f"{c['name']} should be ({place(r['expected']['lat'], r['expected']['lon'])}).")
-    return f"🛰️ Satellite image {t}: doesn't cover where {c['name']} should be."
+    return f"Satellite image {t}: doesn't cover where {c['name']} should be."
 
 
 def closed_text(c: dict) -> str:
     if c['status'] == 'back':
         hours = (datetime.fromisoformat(c['back']['time'].replace('Z', '+00:00'))
                  - datetime.fromisoformat(c['since'].replace('Z', '+00:00'))).total_seconds() / 3600
-        return (f"📡 Back on AIS at {when(c['back']['time'])} after **{hours:.1f} h** of silence, "
+        return (f"Back on AIS at {when(c['back']['time'])} after **{hours:.1f} h** of silence, "
                 f"{c['moved_km']} km from where it went quiet ({place(c['back']['lat'], c['back']['lon'])}).")
     return (f"Not heard again by Norwegian stations for {case_store.LOST_AFTER_DAYS} days. Closing: it may have "
             f"stayed dark or left the area; what happened after it left coverage isn't known.")

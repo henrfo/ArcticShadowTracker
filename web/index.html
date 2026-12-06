@@ -185,20 +185,20 @@ function caseRow(c) {
   if (h) r.appendChild(el('div', 'line', `${h.ships} other ship${h.ships === 1 ? ' was' : 's were'} heard right there in the next hour ` +
                                          `(${h.positions.join(', ')} positions each), so coverage was fine`));
   if (c.near && c.near.km <= 50) r.appendChild(el('div', 'line', `${c.near.km} km from ${c.near.kind} ${c.near.name}`));
-  if (!c.radar.length) r.appendChild(el('div', 'radar', c.backtest ? '🛰 no satellite image of that spot during the silence'
-                                                                   : '🛰 waiting for a satellite image taken during the silence'));
+  if (!c.radar.length) r.appendChild(el('div', 'radar', c.backtest ? 'no satellite image of that spot during the silence'
+                                                                   : 'waiting for a satellite image taken during the silence'));
   c.radar.forEach(x => {
     const line = el('div', 'radar ' + x.verdict);
     if (x.verdict === 'found' && x.echo.km_from_expected <= 5) {
-      line.append(`🛰 Satellite image ${when(x.time)}: `); line.appendChild(el('b', null, 'a ship is there without AIS'));
+      line.append(`Satellite image ${when(x.time)}: `); line.appendChild(el('b', null, 'a ship is there without AIS'));
       line.append(` (~${x.echo.length_m} m object, ${x.echo.km_from_expected} km from where it should be)`);
     } else if (x.verdict === 'found') {
       line.classList.remove('found');
-      line.textContent = `🛰 Satellite image ${when(x.time)}: an unidentified ~${x.echo.length_m} m object ${x.echo.km_from_expected} km from ` +
+      line.textContent = `Satellite image ${when(x.time)}: an unidentified ~${x.echo.length_m} m object ${x.echo.km_from_expected} km from ` +
                          `the projected position (wide search, ${Math.round(x.radius_km)} km; could be another ship)`;
     } else line.textContent = x.verdict === 'not_found'
-      ? `🛰 Satellite image ${when(x.time)}: nothing ship-sized within ${Math.round(x.radius_km)} km of where it should be`
-      : `🛰 Satellite image ${when(x.time)}: doesn't cover where it should be`;
+      ? `Satellite image ${when(x.time)}: nothing ship-sized within ${Math.round(x.radius_km)} km of where it should be`
+      : `Satellite image ${when(x.time)}: doesn't cover where it should be`;
     r.appendChild(line);
   });
   r.appendChild(el('div', 'line', `Evidence: ${strength(c)}${c.backtest ? ' · found by backtest' : ''}`));
