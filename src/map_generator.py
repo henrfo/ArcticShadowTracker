@@ -227,7 +227,10 @@ def generate_focused_map(vessel_tracks):
     m = folium.Map(
         location=[68, 15],
         zoom_start=5,
-        tiles='cartodbdark_matter'
+        # CARTO now requires an API key; Esri Dark Gray Canvas is keyless.
+        tiles='https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}',
+        attr='Tiles &copy; Esri &mdash; Esri, DeLorme, NAVTEQ',
+        max_zoom=16
     )
 
     # Add Norwegian maritime zones (3 layers with different visibility)
