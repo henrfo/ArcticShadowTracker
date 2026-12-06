@@ -80,7 +80,7 @@ ARCTIC_REGION = {
 # nearby AIS match is a real dark-vessel candidate.
 # Falls back to static zones if AIS fetch fails.
 # ----------------------------------------------------------------------------
-AIS_URL = "https://henrfo.github.io/ArcticShadowTracker/vessel_tracks.json"
+AIS_URL = "https://henrfo.github.io/ArcticShadowTracker/watch.json"
 MIN_ARCTIC_LAT = 65.0
 CELL_LAT_STEP = 0.5   # grid cell: ~55km lat
 CELL_LON_STEP = 1.0   # grid cell: ~35km lon at 70°N
@@ -302,41 +302,31 @@ def _bbox_from_list(b: list) -> BBox:
 
 
 def _get_ais_hotspots(n_tiles: int) -> list:
-    """Compute top vessel density cells from live AIS data.
+    """Grid cells where watched ships are now, busiest first.
 
-    Fetches vessel_tracks.json, filters to high-interest vessels (Russia,
-    China, shadow fleet, suspected shadow) above MIN_ARCTIC_LAT, grids into
-    ~50km cells, and returns the top N cell centers as (lat, lon, name) tuples.
+    Reads watch.json (the page's data: sanctioned/shadow, Russian, Chinese ships)
+    and counts ships per ~50 km cell above MIN_ARCTIC_LAT. Ships that went dark
+    and sanctioned ships count extra, so radar looks where it matters most.
+    Returns the top N cell centers as (lat, lon, name) tuples.
     """
     try:
         resp = requests.get(AIS_URL, timeout=15)
         resp.raise_for_status()
-        data = resp.json()
+        ships = resp.json().get('ships', [])
     except Exception as exc:
         logger.warning("AIS fetch failed: %s — using fallback zones", exc)
         return []
+    logger.info("AIS hotspot targeting — %d watched ships loaded", len(ships))
 
-    vessels = data.get('vessels', {})
-    logger.info("AIS hotspot targeting — %d vessels loaded", len(vessels))
-
-    cells = {}  # (cell_lat, cell_lon) -> count
-    for mmsi, v in vessels.items():
-        # High-interest filter
-        if not (v.get('country') in ('Russia', 'China')
-                or v.get('is_shadow_fleet')
-                or v.get('is_suspected_shadow')):
+    cells = {}  # (cell_lat, cell_lon) -> weight
+    for s in ships:
+        pos = (s.get('dark') or {}).get('last') or s.get('last') or {}
+        lat, lon = pos.get('lat'), pos.get('lon')
+        if lat is None or lon is None or lat < MIN_ARCTIC_LAT:
             continue
-        # Get most recent position
-        for tier in ('realtime', 'tactical', 'strategic'):
-            pts = v.get('tiers', {}).get(tier, [])
-            if pts:
-                pt = max(pts, key=lambda p: p.get('timestamp', ''))
-                lat, lon = pt.get('lat'), pt.get('lon')
-                if lat is not None and lon is not None and lat >= MIN_ARCTIC_LAT:
-                    key = (round(lat / CELL_LAT_STEP) * CELL_LAT_STEP,
-                           round(lon / CELL_LON_STEP) * CELL_LON_STEP)
-                    cells[key] = cells.get(key, 0) + 1
-                break
+        weight = 1 + 2 * (s.get('watch') == 'sanctioned') + 5 * bool(s.get('dark'))
+        key = (round(lat / CELL_LAT_STEP) * CELL_LAT_STEP, round(lon / CELL_LON_STEP) * CELL_LON_STEP)
+        cells[key] = cells.get(key, 0) + weight
 
     if not cells:
         logger.warning("No high-interest Arctic vessels found — using fallback zones")

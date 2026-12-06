@@ -31,7 +31,7 @@ from pathlib import Path
 BASE_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(BASE_DIR))
 from src import barentswatch
-from src.track_manager import load_shadow_fleet, watch_label
+from src.watchlist import load_shadow_fleet, watch_label
 
 SATELLITE_DIR = BASE_DIR / 'data' / 'satellite_imagery'
 DETECTIONS_PATH = SATELLITE_DIR / 'detections.json'

@@ -1,192 +1,43 @@
 # Arctic Shadow Tracker
 
-Automated Arctic maritime intelligence system tracking Russian/Chinese vessels with three-tier historical analysis.
+Shows which Russian, Chinese and shadow-fleet ships are off the Norwegian coast right now,
+and flags the ones that switch off their AIS transponder to hide. Made by .
 
-## Features
+**Live:** https://henrfo.github.io/ArcticShadowTracker/
 
-- **Automated Collection**: 30-minute AIS data updates via GitHub Actions
-- **Three-Tier Tracking**: Real-time (0-2hr), Tactical (2-48hr), Strategic (2-7d)
-- **Focus Mode Dashboard**: Interactive map with click-to-focus vessel tracking
-- **Risk-Based Visualization**: Color-coded by vessel country and behavior
-- **Auto-Deployment**: GitHub Pages hosting with automatic updates
+## How it works
 
-## Quick Start
+| Job (GitHub Actions) | Script | Output |
+|---|---|---|
+| AIS, several times a day | `scripts/suspicious_activity_detection/detect_anomalies.py` | `watch.json`: watched ships, 48 h tracks, AIS-off events |
+| Radar, daily | `scripts/collect_satellite.py` → `detect_vessels_cfar.py` → `correlate_detections.py` | `radar.json`: Sentinel-1 ship detections matched with AIS |
+| Sanctions list, weekly | `src/shadow_fleet_crawler.py` | `src/shadow_fleet.json` (OpenSanctions, by IMO) |
 
-### 1. Configure API Credentials
+The page is one file, `web/index.html`, reading `watch.json` and `radar.json`.
+GitHub Pages serves it; `app.py` serves the same page on Fly.io.
 
-Add GitHub Secret (Settings → Secrets and variables → Actions):
-- Name: `BARENTSWATCH_CLIENT_SECRET`
-- Value: Your BarentsWatch API client secret
+- **Watched ships** (`src/watchlist.py`): on a sanctions/shadow-fleet list (by IMO), Russian- or
+  Chinese-flagged, or tankers under flags typical of the shadow fleet.
+- **AIS off**: a silence over 3 h that began while Norwegian coast stations should still hear the ship.
+  Ships sailing out of range are not flagged.
+- **Radar**: ships found in the VH channel of Sentinel-1 (40 m pixels), matched to BarentsWatch AIS
+  positions interpolated to the image time. Big, bright objects with no AIS are listed as "on radar, no AIS".
 
-Get credentials at: https://www.barentswatch.no/
+## Setup
 
-### 2. Enable GitHub Pages
+GitHub secrets: `BARENTSWATCH_CLIENT_SECRET`, `SENTINEL_CLIENT_ID`, `SENTINEL_CLIENT_SECRET`,
+`ACTIONS_DEPLOY_KEY`, `FLY_API_TOKEN`. Locally, put the same in `config.yaml` (git-ignored):
 
-Settings → Pages:
-- Source: Deploy from branch
-- Branch: `gh-pages`
-- Path: `/` (root)
-
-### 3. Run First Collection
-
-Actions tab → "Arctic AIS Monitor" → Run workflow
-
-Dashboard will be available at:
-```
-https://<username>.github.io/ArcticShadowTracker/
-```
-
-## Local Development
-
-Create `config.yaml`:
 ```yaml
-barentswatch:
-  client_id: "your-email:ClientName"
-  client_secret: "your-secret-here"
+barentswatch: {client_id: "you@example.com:ClientName", client_secret: "..."}
+sentinel_hub: {client_id: "...", client_secret: "..."}
 ```
 
-Install and run:
 ```bash
 pip install -r requirements.txt
-python scripts/collect_ais.py
-open outputs/index.html
+python scripts/suspicious_activity_detection/detect_anomalies.py   # writes data/watch.json
+cd web && cp ../data/watch.json . && python -m http.server          # open http://localhost:8000
 ```
 
-## How It Works
-
-### Data Collection
-- Fetches all AIS data from BarentsWatch API
-- Filters to Arctic region (65-82°N, 0-40°E)
-- Focuses on Russian/Chinese vessels (~30-40 active)
-- Saves snapshots every 30 minutes
-
-### Three-Tier Tracking
-Each vessel maintains three levels of history:
-
-**Tier 1 - Real-time (0-2 hours)**
-- Every 30-minute update
-- ~4 data points
-- Shows: Current detailed movement
-
-**Tier 2 - Tactical (2-48 hours)**
-- Sampled every 30 minutes
-- ~92 data points
-- Shows: Movement patterns and routes
-
-**Tier 3 - Strategic (2-7 days)**
-- Events only: turns >45°, speed changes >5kts, stops
-- ~10-20 data points
-- Shows: Long-term behavior patterns
-
-### Map Visualization
-- **Red vessels**: Russia/China (high risk) - Full tracks visible
-- **Gray vessels**: Norwegian (low risk) - Strategic tier only
-- **Solid lines**: Real-time track (0-2hr)
-- **Dashed lines**: Tactical track (2-48hr)
-- **Dotted lines**: Strategic track (2-7d)
-- **Click vessel**: Focus mode (shows all tiers)
-
-## Project Structure
-
-```
-ArcticShadowTracker/
-├── scripts/
-│   └── collect_ais.py          # Main collection pipeline
-├── src/
-│   ├── mmsi_country_reference.py  # MMSI to country mapping
-│   ├── ais_ship_types.py          # Ship type decoder
-│   ├── track_manager.py           # Three-tier tracking logic
-│   └── map_generator.py           # Interactive map generation
-├── data/
-│   ├── snapshots/              # Raw 30-min snapshots (7-day retention)
-│   └── vessel_tracks.json      # Processed three-tier tracks
-├── outputs/
-│   └── index.html              # GitHub Pages dashboard
-└── .github/workflows/
-    └── arctic_monitor.yml      # Automation configuration
-```
-
-## Data Retention
-
-- **Snapshots**: 7 days (auto-cleanup)
-- **Vessel Tracks**: 7 days with three-tier downsampling
-- **Storage**: ~20MB per week (well under GitHub limits)
-
-## Automation
-
-GitHub Actions runs every 30 minutes:
-1. Fetch AIS data from BarentsWatch
-2. Save snapshot to `data/snapshots/`
-3. Process three-tier tracks
-4. Generate interactive map
-5. Commit data and outputs
-6. Deploy to GitHub Pages
-
-## Customization
-
-### Change Coverage Area
-Edit `scripts/collect_ais.py`:
-```python
-ARCTIC_REGION = {
-    'lat_min': 65.0,
-    'lat_max': 82.0,
-    'lon_min': 0.0,
-    'lon_max': 40.0
-}
-```
-
-### Adjust Tracking Parameters
-Edit `src/track_manager.py`:
-- Tier durations (currently 2hr/48hr/7d)
-- Strategic event thresholds (course/speed)
-- Sampling intervals (currently 30min)
-
-### Track More Countries
-Edit `scripts/collect_ais.py` - line 118:
-```python
-if country in ['Russia', 'China', 'YourCountry']:
-```
-
-## Troubleshooting
-
-### Workflow Fails
-- Verify `BARENTSWATCH_CLIENT_SECRET` secret is set
-- Check GitHub Actions logs for errors
-- Test API credentials locally with `config.yaml`
-
-### Dashboard Not Updating
-- Ensure `gh-pages` branch exists
-- Check GitHub Pages deployment status
-- Allow 1-2 minutes after workflow completes
-
-### No Vessels Showing
-- Verify vessels are currently in Arctic region
-- Check `data/snapshots/` for recent files
-- Review most recent snapshot JSON
-
-## Technical Details
-
-- **Language**: Python 3.9+
-- **API**: BarentsWatch AIS API
-- **Map Library**: Folium (Leaflet.js)
-- **Automation**: GitHub Actions
-- **Hosting**: GitHub Pages
-- **Data Format**: JSON snapshots + processed tracks
-
-## Security
-
-- API client secret stored in GitHub Secrets (encrypted)
-- Client ID can be public (used in OAuth flow)
-- No sensitive vessel data stored
-- All data publicly accessible via AIS already
-
-## License
-
-This project processes publicly available AIS data from BarentsWatch.
-Vessel tracking data is public information transmitted by ships.
-
-## Credits
-
-- AIS data provided by BarentsWatch (Norwegian Coastal Administration)
-- MMSI country mapping from ITU-R M.1371 standard
-- Ship type codes from NOAA Marine Cadastre 2018
+Data: BarentsWatch / Norwegian Coastal Administration (NLOD), OpenSanctions (CC BY-NC 4.0),
+Copernicus Sentinel-1 (ESA).

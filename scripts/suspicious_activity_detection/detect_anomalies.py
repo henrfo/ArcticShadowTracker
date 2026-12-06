@@ -29,7 +29,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 from src import barentswatch
 from src.ais_ship_types import get_ship_type
 from src.mmsi_country_reference import MMSI_COUNTRY_MAP
-from src.track_manager import load_shadow_fleet, watch_label
+from src.watchlist import load_shadow_fleet, watch_label
 
 OUT = Path(__file__).parent.parent.parent / 'data' / 'anomalies' / 'anomalies.json'
 WATCH_OUT = Path(__file__).parent.parent.parent / 'data' / 'watch.json'   # what the page reads
