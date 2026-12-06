@@ -66,6 +66,10 @@ jobs:
 
       - name: Copy data to outputs for GitHub Pages
         run: |
+          # The page: one HTML file + the one data file it reads
+          cp web/index.html outputs/index.html
+          cp data/watch.json outputs/watch.json
+
           # Copy vessel tracks
           cp data/vessel_tracks.json outputs/vessel_tracks.json
 

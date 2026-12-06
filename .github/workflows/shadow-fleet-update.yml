@@ -36,6 +36,6 @@ jobs:
           echo "No changes to shadow fleet data"
         else
           git commit -m "Shadow fleet update $(date -u '+%Y-%m-%d %H:%M UTC')"
-          git pull --merge origin main
+          git pull --rebase origin main
           git push
         fi

@@ -27,10 +27,13 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 from src import barentswatch
+from src.ais_ship_types import get_ship_type
 from src.mmsi_country_reference import MMSI_COUNTRY_MAP
 from src.track_manager import load_shadow_fleet, watch_label
 
 OUT = Path(__file__).parent.parent.parent / 'data' / 'anomalies' / 'anomalies.json'
+WATCH_OUT = Path(__file__).parent.parent.parent / 'data' / 'watch.json'   # what the page reads
+TRACK_STEP_MIN = 10                    # thin tracks to one point per 10 min for the page
 GAP_HOURS = 3
 WINDOW_HOURS = 48
 COAST = {'terra', 'offshore'}          # BarentsWatch streams from coast/offshore stations
@@ -131,6 +134,37 @@ def find_silences(ship: dict, track: list, coverage: set, now: datetime) -> list
     return out
 
 
+def thin_track(track: list) -> list:
+    """[[lat, lon], ...] with at most one point per TRACK_STEP_MIN minutes."""
+    out, last_t = [], None
+    for p in sorted(track, key=lambda p: p['msgtime']):
+        t = parse_time(p['msgtime'])
+        if last_t is None or t - last_t >= timedelta(minutes=TRACK_STEP_MIN):
+            out.append([round(p['latitude'], 4), round(p['longitude'], 4)])
+            last_t = t
+    return out
+
+
+def write_watch(ships: list, tracks: list, anomalies: list, now: datetime) -> None:
+    """The one file the page reads: watched ships, their tracks, and dark events."""
+    by_mmsi = {}
+    for a in anomalies:  # newest first; prefer an ongoing silence over a past one
+        cur = by_mmsi.get(a['mmsi'])
+        if cur is None or (a['anomaly_type'] == 'dark_now' and cur['anomaly_type'] != 'dark_now'):
+            by_mmsi[a['mmsi']] = a
+    out = []
+    for ship, track in zip(ships, tracks):
+        a = by_mmsi.get(ship['mmsi'])
+        dark = None
+        if a:
+            d = a['details']
+            dark = {'now': a['anomaly_type'] == 'dark_now', 'hours': round(d['gap_duration_minutes'] / 60, 1),
+                    'since': d['gap_start'], 'until': d['gap_end'], 'last': d['last_position'],
+                    'reappeared': d['reappeared_position'], 'moved_km': d['moved_km']}
+        out.append({**ship, 'track': thin_track(track), 'dark': dark})
+    WATCH_OUT.write_text(json.dumps({'updated': iso(now), 'ships': out}, separators=(',', ':')))
+
+
 def main() -> int:
     now = datetime.now(timezone.utc)
     token = barentswatch.get_token()
@@ -146,8 +180,12 @@ def main() -> int:
             ships.append({
                 'mmsi': mmsi, 'name': v.get('name') or 'Unknown', 'watch': watch,
                 'country': MMSI_COUNTRY_MAP.get(mmsi[:3], 'Unknown'), 'imo': v.get('imoNumber'),
+                'ship_type': get_ship_type(v.get('shipType') or 0),
                 'destination': v.get('destination'),
                 'sanction_sources': listing['sources'] if listing else None,
+                'last': {'lat': round(v['latitude'], 4), 'lon': round(v['longitude'], 4),
+                         'time': v['msgtime'], 'speed': v.get('speedOverGround'),
+                         'course': v.get('courseOverGround')},
             })
 
     start, end = iso(now - timedelta(hours=WINDOW_HOURS)), iso(now)
@@ -183,7 +221,9 @@ def main() -> int:
         'severity_breakdown': severity,
     }, indent=2))
 
-    print(f"Watched ships: {len(ships)}  |  dark events: {len(anomalies)}  -> {OUT}")
+    write_watch(ships, tracks, anomalies, now)
+
+    print(f"Watched ships: {len(ships)}  |  dark events: {len(anomalies)}  -> {OUT.name}, {WATCH_OUT.name}")
     for a in anomalies:
         d = a['details']
         print(f"  {a['anomaly_type']:9s} {a['vessel_name']:22s} ({a['watch']}) "
