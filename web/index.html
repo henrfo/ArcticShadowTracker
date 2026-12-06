@@ -13,7 +13,8 @@
   body { margin:0; background:var(--bg); color:var(--fg);
          font:15px/1.5 -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif; }
   header { display:flex; justify-content:space-between; align-items:flex-start; padding:32px 40px 20px; }
-  h1 { margin:0; font-size:26px; font-weight:700; display:flex; align-items:center; gap:12px; }
+  h1 { margin:0; font-size:26px; font-weight:700; }
+  h1 a { color:inherit; text-decoration:none; display:flex; align-items:center; gap:12px; }
   .status { width:11px; height:11px; border-radius:50%; background:var(--muted); }
   .sub { color:var(--muted); margin-top:6px; }
   nav a { color:var(--muted); text-decoration:none; margin-left:24px; cursor:pointer; }
@@ -52,7 +53,7 @@
 <body>
 <header>
   <div>
-    <h1><span class="status" id="status"></span>Arctic Shadow Tracker</h1>
+    <h1><a href="./" title="Reload with the latest data"><span class="status" id="status"></span>Arctic Shadow Tracker</a></h1>
     <div class="sub">Russian, Chinese and shadow-fleet ships off Norway, and the ones that switch AIS off. <span id="updated"></span></div>
   </div>
   <nav><a id="about-link">About</a></nav>
