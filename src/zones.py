@@ -40,6 +40,19 @@ def _data():
     return waters, platforms
 
 
+EEZ_FILES = [BASE / 'src' / 'marine_border' / 'norway_eez.json', BASE / 'src' / 'marine_border' / 'svalbard_eez.json']
+
+
+@lru_cache(maxsize=1)
+def _eez():
+    return unary_union([shape(f['geometry']) for p in EEZ_FILES for f in json.loads(p.read_text())['features']])
+
+
+def in_norwegian_zones(lat: float, lon: float) -> bool:
+    """Inside Norway's EEZ or the Svalbard zone (where Norwegian satellite AIS listens)."""
+    return _eez().contains(Point(lon, lat))
+
+
 def reliable(lat: float, lon: float) -> tuple:
     """(True/False, reason) for whether Norwegian receivers reliably cover this spot."""
     waters, platforms = _data()

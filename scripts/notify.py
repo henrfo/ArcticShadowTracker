@@ -39,6 +39,7 @@ def when(iso: str) -> str:
 
 
 def place(lat, lon) -> str:
+    lat, lon = round(lat, 4), round(lon, 4)
     return f"[{lat:.3f}°N {lon:.3f}°E](https://www.openstreetmap.org/?mlat={lat}&mlon={lon}#map=9/{lat}/{lon})"
 
 
@@ -50,11 +51,28 @@ def gh(*args) -> str:
 
 
 def opened_text(c: dict) -> tuple:
+    if c.get('kind') == 'position_unconfirmed':
+        a, b = c['satellite_checks']
+        title = f"{c['name']}: AIS position not confirmed by satellite ({LABELS.get(c['watch'], c['watch'])})"
+        body = '\n'.join([
+            f"Two Sentinel-1 satellite images covered the position **{c['name']}** was broadcasting, and no ship was there:",
+            '',
+            f"- {when(a['time'])}: AIS said {place(a['ais']['lat'], a['ais']['lon'])}, nothing ship-sized within 1.5 km",
+            f"- {when(b['time'])}: AIS said {place(b['ais']['lat'], b['ais']['lon'])}, nothing ship-sized within 1.5 km",
+            '',
+            "The broadcast position may be false (spoofing). The same check found every other sanctioned ship within "
+            "0.1-0.5 km of its AIS position.",
+            f"- IMO {c.get('imo') or '?'} · MMSI {c['mmsi']}",
+            f"Map: {PAGE}",
+        ])
+        return title, body
     title = f"{c['name']} went dark ({LABELS.get(c['watch'], c['watch'])})"
     last = c['last']
     body = '\n'.join([
         f"**{c['name']}** ({c.get('ship_type') or 'ship'}, {c['country']} flag) stopped transmitting AIS at "
-        f"**{when(c['since'])}** while still in range of Norwegian coast stations"
+        f"**{when(c['since'])}** " + ("while AIS satellites still heard ships around it"
+                                       if c.get('kind') == 'dark_offshore' else
+                                       "while still in range of Norwegian coast stations")
         + (f": {c['heard_nearby']['ships']} other ships right there were heard in the following hour "
            f"({', '.join(map(str, c['heard_nearby']['positions']))} positions each)." if c.get('heard_nearby') else '.'),
         '',

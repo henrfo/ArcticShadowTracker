@@ -52,6 +52,19 @@ NEARBY_BOX_DEG = 0.06                  # half-size of the box (~7 km each way; 0
 NEARBY_MIN_FIXES = 10                  # 'heard regularly' = at least this many positions in that hour
 NEARBY_MIN_SHIPS = 2
 
+# Offshore rule (beyond coast-station range): Norwegian satellite AIS hears merchant
+# ships ~20 times a day. A merchant ship silent for OFFSHORE_GAP_HOURS inside Norway's
+# EEZ / Svalbard zone, while ships around its expected position are still heard, counts.
+# Fishing vessels are excluded: much of their offshore AIS is junk (implied 40-58 kn jumps).
+OFFSHORE_GAP_HOURS = 12
+MERCHANT_TYPES = range(70, 90)          # cargo 70-79, tanker 80-89
+MAX_PLAUSIBLE_KN = 30
+OFFSHORE_BOX_DEG = 0.45                 # ~50 km each way
+OFFSHORE_WINDOW_H = (1, 7)              # hours after the last fix to look for other ships
+OFFSHORE_MIN_FIXES = 3
+TRACK_HOURS = 12                        # a ship must have an established track before going silent:
+TRACK_MIN_FIXES = 8                     # >= 8 fixes in the 12 h before, no impossible jumps, valid courses
+
 
 def parse_time(s: str) -> datetime:
     return datetime.fromisoformat(s.replace('Z', '+00:00'))
@@ -115,11 +128,48 @@ def heard_nearby(token: str, mmsi: str, details: dict) -> dict:
     return {'ships': len(regular), 'positions': regular[:5], 'from': iso(a), 'to': iso(b)}
 
 
+def heard_nearby_offshore(token: str, mmsi: str, details: dict) -> dict:
+    """Other ships heard (any receiver, incl. satellite) around where this ship should be 3 h
+    after its last fix, during hours 1-7 of its silence."""
+    t0 = parse_time(details['gap_start'])
+    last = details['last_position']
+    lat, lon = dead_reckon(last['lat'], last['lon'], details.get('last_speed_kn'), details.get('last_course'), 3.0)
+    if not zones.in_norwegian_zones(lat, lon):
+        return {'ships': 0, 'positions': [], 'note': 'expected position outside Norwegian zones'}
+    dlat = OFFSHORE_BOX_DEG
+    dlon = dlat / max(math.cos(math.radians(lat)), 0.1)
+    box = (lat - dlat, lat + dlat, lon - dlon, lon + dlon)
+    a, b = t0 + timedelta(hours=OFFSHORE_WINDOW_H[0]), t0 + timedelta(hours=OFFSHORE_WINDOW_H[1])
+    ring = [[box[2], box[0]], [box[3], box[0]], [box[3], box[1]], [box[2], box[1]], [box[2], box[0]]]
+    others = [m for m in barentswatch.fetch_mmsi_in_area(token, ring, iso(a), iso(b)) if str(m) != str(mmsi)][:20]
+
+    def fixes(m):
+        return sum(1 for p in barentswatch.fetch_track(token, m, iso(a), iso(b))
+                   if box[0] <= p['latitude'] <= box[1] and box[2] <= p['longitude'] <= box[3])
+    with ThreadPoolExecutor(6) as pool:
+        counts = sorted(pool.map(fixes, others), reverse=True)
+    regular = [c for c in counts if c >= OFFSHORE_MIN_FIXES]
+    return {'ships': len(regular), 'positions': regular[:5], 'from': iso(a), 'to': iso(b)}
+
+
 def confirm(token: str, events: list) -> list:
     """Keep only silences inside reliable Norwegian coverage (src/zones.py) where other ships
     around were still being heard at the time (see NEARBY_*)."""
     kept = []
     for e in events:
+        if e['details'].get('kind') == 'dark_offshore':
+            try:
+                e['details']['heard_nearby'] = heard_nearby_offshore(token, e['mmsi'], e['details'])
+            except Exception as exc:
+                print(f"  could not check coverage for {e['vessel_name']}: {exc}")
+                continue
+            e['details']['zone'] = 'offshore, inside Norwegian zones (satellite AIS)'
+            if e['details']['heard_nearby']['ships'] >= NEARBY_MIN_SHIPS:
+                kept.append(e)
+            else:
+                print(f"  {e['vessel_name']}: offshore silence not confirmed "
+                      f"({e['details']['heard_nearby'].get('note') or 'too few other ships heard there'}), skipped")
+            continue
         last = e['details']['last_position']
         ok, why = zones.reliable(last['lat'], last['lon'])
         e['details']['zone'] = why
@@ -138,23 +188,56 @@ def confirm(token: str, events: list) -> list:
     return kept
 
 
+def plausible_before(pts: list, i: int) -> bool:
+    """An established, physically plausible track in the TRACK_HOURS before fix i.
+
+    The backtest's offshore 'silences' were all junk: one-off sightings, 3-minute jumps of
+    1,000 km, courses of 505 degrees. A ship that was never steadily tracked can't go silent."""
+    t = parse_time(pts[i]['msgtime'])
+    recent = [p for p in pts[:i + 1] if t - parse_time(p['msgtime']) <= timedelta(hours=TRACK_HOURS)]
+    if len(recent) < TRACK_MIN_FIXES:
+        return False
+    if any((p.get('courseOverGround') or 0) > 360 for p in recent):
+        return False
+    for a, b in zip(recent, recent[1:]):
+        h = (parse_time(b['msgtime']) - parse_time(a['msgtime'])).total_seconds() / 3600
+        if h > 0 and distance_km(a['latitude'], a['longitude'], b['latitude'], b['longitude']) / 1.852 / h > MAX_PLAUSIBLE_KN:
+            return False
+    return (pts[i].get('speedOverGround') or 0) <= MAX_PLAUSIBLE_KN
+
+
+def offshore_candidate(pts: list, i: int, ship: dict) -> bool:
+    a = pts[i]
+    return ((ship.get('ship_type_code') or 0) in MERCHANT_TYPES
+            and zones.in_norwegian_zones(a['latitude'], a['longitude'])
+            and plausible_before(pts, i))
+
+
 def find_silences(ship: dict, track: list, coverage: set, now: datetime) -> list:
-    """Return dark events for one ship: past silences (ended) and an ongoing one."""
+    """Return dark events for one ship: past silences (ended) and an ongoing one.
+
+    Coastal rule: > GAP_HOURS while inside coast-station coverage.
+    Offshore rule: > OFFSHORE_GAP_HOURS for merchant ships inside Norway's zones.
+    Both are confirmed afterwards by confirm() (other ships heard there meanwhile)."""
     pts = sorted(track, key=lambda p: p['msgtime'])
     events = []
 
-    for a, b in zip(pts, pts[1:]):
+    for i, (a, b) in enumerate(zip(pts, pts[1:])):
         hours = (parse_time(b['msgtime']) - parse_time(a['msgtime'])).total_seconds() / 3600
         if hours > GAP_HOURS and went_quiet_inside_coverage(a, coverage):
-            events.append(('went_dark', a, b, hours))
+            events.append(('went_dark', a, b, hours, 'dark_coastal'))
+        elif hours > OFFSHORE_GAP_HOURS and offshore_candidate(pts, i, ship):
+            events.append(('went_dark', a, b, hours, 'dark_offshore'))
 
     if pts:
         hours = (now - parse_time(pts[-1]['msgtime'])).total_seconds() / 3600
         if hours > GAP_HOURS and went_quiet_inside_coverage(pts[-1], coverage):
-            events.append(('dark_now', pts[-1], None, hours))
+            events.append(('dark_now', pts[-1], None, hours, 'dark_coastal'))
+        elif hours > OFFSHORE_GAP_HOURS and offshore_candidate(pts, len(pts) - 1, ship):
+            events.append(('dark_now', pts[-1], None, hours, 'dark_offshore'))
 
     out = []
-    for kind, a, b, hours in events:
+    for kind, a, b, hours, rule in events:
         sanctioned = ship['watch'] == 'sanctioned'
         if kind == 'dark_now':
             severity = 'critical' if sanctioned else 'high'
@@ -172,6 +255,7 @@ def find_silences(ship: dict, track: list, coverage: set, now: datetime) -> list
             'severity': severity,
             'detected_at': b['msgtime'] if b else iso(now),
             'details': {
+                'kind': rule,
                 'gap_start': a['msgtime'],
                 'gap_end': b['msgtime'] if b else None,
                 'gap_duration_minutes': round(hours * 60),
@@ -233,7 +317,8 @@ def main() -> int:
             ships.append({
                 'mmsi': mmsi, 'name': v.get('name') or 'Unknown', 'watch': watch,
                 'country': MMSI_COUNTRY_MAP.get(mmsi[:3], 'Unknown'), 'imo': v.get('imoNumber'),
-                'ship_type': get_ship_type(v.get('shipType') or 0), 'length_m': v.get('shipLength'),
+                'ship_type': get_ship_type(v.get('shipType') or 0), 'ship_type_code': v.get('shipType'),
+                'length_m': v.get('shipLength'),
                 'destination': v.get('destination'),
                 'sanction_sources': listing['sources'] if listing else None,
                 'last': {'lat': round(v['latitude'], 4), 'lon': round(v['longitude'], 4),

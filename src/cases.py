@@ -45,6 +45,7 @@ def update_from_events(cases: list, ships: list, events: list, now: datetime) ->
                 'near': infrastructure.nearest(d['last_position']['lat'], d['last_position']['lon']),
                 'heard_nearby': d.get('heard_nearby'),   # other ships heard there meanwhile = coverage was real
                 'zone': d.get('zone'),                   # why this spot counts as reliably covered
+                'kind': d.get('kind', 'dark_coastal'),   # dark_coastal / dark_offshore / position_unconfirmed
                 'status': 'dark', 'back': None, 'moved_km': None,
                 'radar': [], 'issue': None, 'notified': {'opened': False, 'radar': 0, 'closed': False},
             }

@@ -108,7 +108,7 @@ def main() -> int:
         listing = sanctioned.get(str(imo_of(m))) if watch == 'sanctioned' else None
         ships.append({'mmsi': m, 'name': p.get('name') or (latest.get(m) or {}).get('name') or 'Unknown',
                       'watch': watch, 'country': MMSI_COUNTRY_MAP.get(m[:3], 'Unknown'), 'imo': imo_of(m),
-                      'ship_type': get_ship_type(p.get('shipType') or 0),
+                      'ship_type': get_ship_type(p.get('shipType') or 0), 'ship_type_code': p.get('shipType'),
                       'length_m': (latest.get(m) or {}).get('shipLength'),
                       'destination': (latest.get(m) or {}).get('destination'),
                       'sanction_sources': listing['sources'] if listing else None})
@@ -123,6 +123,13 @@ def main() -> int:
     events = [e for s, tr in zip(ships, ship_tracks) for e in D.find_silences(s, tr, coverage, now)]
     print(f"{len(events)} silences before confirmation")
     events = D.confirm(token, events)
+    if '--dry-run' in sys.argv:          # list what would be found; don't touch data/cases.json
+        for e in sorted(events, key=lambda e: e['details']['gap_start']):
+            d = e['details']
+            print(f"  {d['kind']:13s} {d['gap_start'][5:16]} {e['vessel_name'][:20]:20s} {e['watch']:10s} "
+                  f"{d['gap_duration_minutes'] / 60:6.1f} h at {d['last_position']['lat']},{d['last_position']['lon']} "
+                  f"{d.get('last_speed_kn')} kn | heard nearby: {d['heard_nearby']['ships']} {d['heard_nearby']['positions']}")
+        return 0
     cases = []
     case_store.update_from_events(cases, ships, events, now)
     for c in cases:

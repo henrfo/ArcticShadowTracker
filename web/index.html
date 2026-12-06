@@ -139,6 +139,18 @@ function activate(row, show) {
 map.on('click', () => activate(null));
 
 function showCase(c) {
+  if (c.kind === 'position_unconfirmed') {
+    const pts = [];
+    c.satellite_checks.forEach(x => {
+      const [x0, y0, x1, y1] = x.bbox;
+      if (x.image) L.imageOverlay(IMAGES + x.image, [[y0, x0], [y1, x1]], { opacity: .9 }).addTo(evidence);
+      const a = [x.ais.lat, x.ais.lon]; pts.push(a);
+      L.circleMarker(a, { radius: 10, color: css('alert'), weight: 2, fill: false }).addTo(evidence);
+      tag(a, `AIS said here at ${when(x.time)}; nothing on the image`, css('alert')).addTo(evidence);
+    });
+    map.fitBounds(L.latLngBounds(pts).pad(0.6), { maxZoom: 11 });
+    return;
+  }
   const pts = [[c.last.lat, c.last.lon]];
   L.circleMarker(pts[0], { radius: 10, color: css('alert'), weight: 2, fill: false }).addTo(evidence);
   tag(pts[0], `went silent ${when(c.since)}`, css('alert')).addTo(evidence);
@@ -175,19 +187,28 @@ function caseRow(c) {
   const r = el('div', 'row');
   const head = el('div', 'head');
   const dot = el('span', 'dot'); dot.style.background = css(c.watch);
-  const status = c.status === 'back' ? ['back', `back after ${hours(c.since, c.back.time)} h`]
+  const status = c.kind === 'position_unconfirmed' ? ['dark', 'position not confirmed']
+               : c.status === 'back' ? ['back', `back after ${hours(c.since, c.back.time)} h`]
                : ['dark', c.status === 'lost' ? 'not heard again' : 'silent'];
   head.append(dot, el('span', 'name', c.name), el('span', 'pill ' + status[0], status[1]));
   r.appendChild(head);
   const who = [LABEL[c.watch], c.ship_type && c.ship_type.split(',')[0].toLowerCase(), `${c.country} flag`].filter(Boolean).join(' ');
   r.appendChild(el('div', 'line', `${who}${c.watch === 'sanctioned' ? ', ' + sanctionedBy(c.sanction_sources) : ''}`));
-  r.appendChild(el('div', 'line', `AIS stopped ${when(c.since)} while still in range of Norwegian coast stations` +
-    (c.back ? `; back ${when(c.back.time)}, ${c.moved_km} km further on` : '; not heard since')));
+  if (c.kind === 'position_unconfirmed') {
+    const [a, b] = c.satellite_checks;
+    r.appendChild(el('div', 'line', `Satellite images ${when(a.time)} and ${when(b.time)} covered the position its AIS ` +
+      `reported, but no ship was there. Its broadcast position may be false.`));
+  } else {
+    const where = c.kind === 'dark_offshore' ? 'while AIS satellites still heard ships around it'
+                                             : 'while still in range of Norwegian coast stations';
+    r.appendChild(el('div', 'line', `AIS stopped ${when(c.since)} ${where}` +
+      (c.back ? `; back ${when(c.back.time)}, ${c.moved_km} km further on` : '; not heard since')));
+  }
   const h = c.heard_nearby;
-  if (h) r.appendChild(el('div', 'line', `${h.ships} other ship${h.ships === 1 ? ' was' : 's were'} heard right there in the next hour ` +
+  if (h && c.kind !== 'position_unconfirmed') r.appendChild(el('div', 'line', `${h.ships} other ship${h.ships === 1 ? ' was' : 's were'} heard right there in the next hour ` +
                                          `(${h.positions.join(', ')} positions each), so coverage was fine`));
   if (c.near && c.near.km <= 50) r.appendChild(el('div', 'line', `${c.near.km} km from ${c.near.kind} ${c.near.name}`));
-  if (!c.radar.length) r.appendChild(el('div', 'radar', c.backtest ? 'no satellite image of that spot during the silence'
+  if (!c.radar.length && c.kind !== 'position_unconfirmed') r.appendChild(el('div', 'radar', c.backtest ? 'no satellite image of that spot during the silence'
                                                                    : 'waiting for a satellite image taken during the silence'));
   c.radar.forEach(x => {
     const line = el('div', 'radar ' + x.verdict);
@@ -209,30 +230,41 @@ function caseRow(c) {
   return r;
 }
 
-function shipRow(s, marker) {
+function satelliteLine(v) {     // latest satellite check of this ship's AIS position
+  const checks = (v?.checks || []).filter(c => c.verdict !== 'no_coverage');
+  const c = checks[checks.length - 1];
+  if (!c) return null;
+  return c.verdict === 'confirmed'
+    ? ['line ok', `Satellite image ${when(c.time)}: ship seen at its AIS position (${c.km} km)`]
+    : ['radar found', `Satellite image ${when(c.time)}: covered its AIS position, but no ship there`];
+}
+
+function shipRow(s, marker, v) {
   const r = el('div', 'row');
   const head = el('div', 'head');
   const dot = el('span', 'dot'); dot.style.background = css(s.watch);
-  head.append(dot, el('span', 'name', s.name), el('span', 'dest', s.destination || ''));
+  head.append(dot, el('span', 'name', s.name));
   r.appendChild(head);
   const bits = [s.ship_type.split(',')[0], `${s.country} flag`];
   if (s.watch === 'sanctioned') bits.push(sanctionedBy(s.sanction_sources));
   if (s.last.speed != null) bits.push(`${Math.round(s.last.speed)} kn`);
   if (Date.now() - new Date(s.last.time) > 2 * 3600e3) bits.push(`last heard ${ago(s.last.time)}`);
   r.appendChild(el('div', 'line', bits.join(' · ')));
+  const sat = satelliteLine(v);
+  if (sat) r.appendChild(el('div', sat[0], sat[1]));
   r.onclick = () => activate(r, () => { map.setView(marker.getLatLng(), 9); marker.openTooltip(); });
   return r;
 }
 
-function render(watch, cases) {
+function render(watch, cases, verified) {
   $('status').style.background = Date.now() - new Date(watch.updated) < 3 * 3600e3 ? css('ok') : '#d29922';
   $('updated').textContent = `AIS checked ${ago(watch.updated)}.`;
   const list = $('list');
 
   cases = cases.filter(c => c.status !== 'cleared');   // checked and found to be a coverage gap
-  list.appendChild(el('h2', null, `Cases · ships that went dark (${cases.length})`));
+  list.appendChild(el('h2', null, `Cases (${cases.length})`));
   if (!cases.length) list.appendChild(el('div', 'empty',
-    `No watched ship has switched off AIS yet. When one does, a case opens here, satellite images from the silence are checked automatically, and a GitHub issue is posted.`));
+    `No case yet: no watched ship has switched off AIS or broadcast a position the satellite images contradict. When one does, a case opens here with the evidence, and a GitHub issue is posted.`));
   cases.forEach(c => list.appendChild(caseRow(c)));
 
   const ships = watch.ships.slice().sort((a, b) => ORDER.indexOf(a.watch) - ORDER.indexOf(b.watch));
@@ -243,7 +275,7 @@ function render(watch, cases) {
     const m = L.marker([s.last.lat, s.last.lon], { icon: arrow(color, s.last.course, (s.last.speed || 0) >= 1) }).addTo(shipsLayer);
     const tip = el('div'); tip.append(el('b', null, s.name), el('br'), el('span', null, `${LABEL[s.watch]} · ${s.ship_type.split(',')[0]} · ${s.country} flag`));
     m.bindTooltip(tip, { direction: 'top', offset: [0, -8] });
-    const row = shipRow(s, m);
+    const row = shipRow(s, m, verified[s.mmsi]);
     m.on('click', e => { L.DomEvent.stopPropagation(e); row.click(); row.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); });
     list.appendChild(row);
   });
@@ -290,10 +322,10 @@ function drawLayers(d) {
 })();
 
 const getJSON = url => fetch(url, { cache: 'no-store' }).then(r => r.ok ? r.json() : null).catch(() => null);
-Promise.all([getJSON('watch.json'), getJSON('cases.json'), getJSON('layers.json')]).then(([watch, cases, layers]) => {
+Promise.all([getJSON('watch.json'), getJSON('cases.json'), getJSON('layers.json'), getJSON('verified.json')]).then(([watch, cases, layers, verified]) => {
   drawLayers(layers);
   if (!watch) throw new Error('no data');
-  render(watch, cases?.cases || []);
+  render(watch, cases?.cases || [], verified || {});
 }).catch(() => { $('list').innerHTML = '<div class="empty">Could not load ship data.</div>'; });
 
 $('about-link').onclick = () => $('about').showModal();
