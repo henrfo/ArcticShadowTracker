@@ -34,7 +34,7 @@
     "from": "2026-12-05T05:24:52Z",
     "to": "2026-12-05T06:24:52Z"
    },
-   "status": "dark",
+   "status": "set_aside",
    "back": null,
    "moved_km": null,
    "radar": [
@@ -71,9 +71,8 @@
     "closed": true
    },
    "backtest": true,
-   "verification": {
-    "danish_ais": "pending",
-    "note": "Not yet checked against Danish AIS (published about 3 days later). Near the border a ship can leave Norwegian range while still transmitting."
+   "set_aside": {
+    "reason": "Went quiet 35 km outside Norwegian territorial waters, where Norwegian receivers do not reliably hear ships; it would not open a case under the current rules (src/zones.py). Same pattern as ATLANT, which Danish AIS showed transmitting the whole time."
    }
   },
   {
