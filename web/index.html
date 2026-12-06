@@ -420,6 +420,7 @@ Promise.all([getJSON('watch.json'), getJSON('cases.json'), getJSON('layers.json'
 }).catch(() => { $('list').innerHTML = '<div class="empty">Could not load ship data.</div>'; });
 
 $('about-link').onclick = () => $('about').showModal();
+$('about').addEventListener('click', e => { if (e.target === $('about')) $('about').close(); });   // click outside closes
 </script>
 </body>
 </html>
