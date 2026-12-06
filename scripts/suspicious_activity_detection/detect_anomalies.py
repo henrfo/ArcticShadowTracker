@@ -337,7 +337,7 @@ def write_watch(ships: list, tracks: list, anomalies: list, now: datetime, fetch
     seen = json.loads(SEEN.read_text()) if SEEN.exists() else {}
     for s in out:
         r = seen.setdefault(s['mmsi'], {'first': s['last']['time']})
-        r.update(name=s['name'], watch=s['watch'], last=s['last']['time'], known_as=s['identity']['known_as'],
+        r.update(name=s['name'], watch=s['watch'], last=s['last']['time'], known_as=s['identity']['known_as'], imo=s.get('imo'),
                  flag=s['country'], ship_type=s['ship_type'])
     cutoff = iso(now - timedelta(days=8))
     SEEN.write_text(json.dumps({m: r for m, r in seen.items() if r['last'] >= cutoff}, indent=1, ensure_ascii=False))
@@ -365,6 +365,7 @@ def main() -> int:
                 'length_m': v.get('shipLength'),
                 'destination': v.get('destination'),
                 'sanction_sources': listing['sources'] if listing else None,
+                'sanction_url': listing.get('url') if listing else None,
                 'last': {'lat': round(v['latitude'], 4), 'lon': round(v['longitude'], 4),
                          'time': v['msgtime'], 'speed': v.get('speedOverGround'),
                          'course': v.get('courseOverGround')},

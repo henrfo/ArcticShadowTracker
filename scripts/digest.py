@@ -86,9 +86,12 @@ def main() -> int:
     if week in posted['posted']:                 # once per calendar week, on its first run (normally Monday)
         print(f"Report for {week} already posted.")
         return 0
-    subprocess.run(['gh', 'issue', 'create', '--repo', REPO, '--title', title, '--body', body], check=True)
+    out = subprocess.run(['gh', 'issue', 'create', '--repo', REPO, '--title', title, '--body', body],
+                         check=True, capture_output=True, text=True)
     posted['posted'].append(week)
-    POSTED.write_text(json.dumps(posted, indent=1))
+    posted.setdefault('reports', []).insert(0, {'week': week, 'title': title, 'url': out.stdout.strip().splitlines()[-1],
+                                                 'posted': now.strftime('%Y-%m-%dT%H:%M:%SZ'), 'body': body})
+    POSTED.write_text(json.dumps(posted, indent=1, ensure_ascii=False))
     print(f"Posted weekly report {week}")
     return 0
 
