@@ -16,6 +16,16 @@ On 27-29 Aug 2026 three passes on three tracks read 0.48, 0.39, 0.41.
 
     python scripts/berths.py fetch  --out DIR [--since 2026-01-01]     # download, about 1 unit per pass per site
     python scripts/berths.py series --out DIR                          # DIR/berths.json
+    python scripts/berths.py changes --out DIR                         # DIR/changes_severomorsk.json
+
+`changes` is the part that holds up (tested 2026-12-07 on 286 passes): a hull-sized area that turned bright or
+dark between two passes, counted only if
+    - both passes are from the same satellite on the same orbit track (others are up to 60 m apart and see the
+      harbour from another angle),
+    - the change is at least CHANGE_DB and at least FLICKER_K times that spot's own usual pass-to-pass change,
+    - a second such series shows the same thing at the same place in an overlapping interval.
+In 2026 that leaves one event at Severomorsk: a hull about 100 m long left a berth between 16 and 21 November.
+`series` (how full the piers are) does not hold up: its values swing with the viewing angle, not with the ships.
 
 Harbour ice looks like a ship to this method, so sites that freeze are left out.
 """
@@ -70,7 +80,7 @@ def passes(token: str, site: str, since: datetime, until: datetime) -> list:
                 continue
             if out and parse(s['time']) - parse(out[-1]['time']) <= timedelta(minutes=2):
                 continue
-            out.append({'time': s['time'], 'orbit': s['orbit'], 'direction': s['direction']})
+            out.append({'time': s['time'], 'orbit': s['orbit'], 'direction': s['direction'], 'platform': s.get('platform')})
         t = t1
     return out
 
@@ -156,6 +166,75 @@ def series(out: Path) -> None:
     (out / 'berths.json').write_text(json.dumps(result, indent=0))
 
 
+CELL_PX = 3                  # cells of 30 m
+CHANGE_DB, FLICKER_K = 8.0, 4.0
+HULL_CELLS = 3               # at least 90 m long
+SAME_PLACE_CELLS = 3
+
+
+def changes(out: Path, site: str = 'severomorsk') -> None:
+    """changes_<site>.json: arrivals and departures that two independent series agree on (see the module text)."""
+    from scipy.ndimage import binary_dilation, find_objects, label
+    index = sorted(json.loads((out / 'passes.json').read_text())[site], key=lambda p: p['time'])
+    index = [p for p in index if p.get('platform')]
+    times = [parse(p['time']) for p in index]
+    series = np.array([f"{p['orbit']}-{p['platform'][-2:]}" for p in index])
+    track = np.array([p['orbit'] for p in index])
+    vh = np.stack([load(out, site, p)[..., 1] for p in index])
+    n, px = len(index), vh.shape[1]
+    g = px // CELL_PX
+    water, always = np.zeros((px, px)), np.zeros((px, px))
+    for tr in np.unique(track):
+        v = vh[track == tr]
+        water += np.nanpercentile(v, 10, axis=0) < DARK_VH_DB
+        always += np.nanmean(v > BRIGHT_VH_DB, axis=0) > 0.8
+    water, always = water >= 3, always >= 3                                   # on most tracks
+    front = always & binary_dilation(water, iterations=3)                     # quays, piers, hulls that rarely leave
+    zone = binary_dilation(front, iterations=6) & (water | binary_dilation(front, iterations=1))
+    zone = zone.reshape(g, CELL_PX, g, CELL_PX).mean(axis=(1, 3)) >= 0.5
+    cells = 10 * np.log10(np.maximum((10 ** (vh / 10)).reshape(n, g, CELL_PX, g, CELL_PX).mean(axis=(2, 4)), 1e-6))
+    events = []
+    for s in np.unique(series):
+        sel = [i for i in range(n) if series[i] == s]
+        if len(sel) < 8:
+            continue
+        d = np.diff(cells[sel], axis=0)
+        flicker = 1.4826 * np.median(np.abs(d - np.median(d, axis=0)), axis=0)
+        for k in range(len(sel) - 1):
+            if (times[sel[k + 1]] - times[sel[k]]).days > 13:
+                continue
+            for sign in (1, -1):
+                lab, _ = label(zone & (sign * d[k] >= np.maximum(CHANGE_DB, FLICKER_K * flicker)), structure=np.ones((3, 3)))
+                for i, sl in enumerate(find_objects(lab), start=1):
+                    size = int((lab[sl] == i).sum())
+                    if max(sl[0].stop - sl[0].start, sl[1].stop - sl[1].start) >= HULL_CELLS and size >= HULL_CELLS:
+                        events.append({'series': s, 'before': index[sel[k]]['time'], 'after': index[sel[k + 1]]['time'],
+                                       'what': 'arrived' if sign > 0 else 'left', 'row': (sl[0].start + sl[0].stop) / 2,
+                                       'col': (sl[1].start + sl[1].stop) / 2, 'length_m': size * CELL_PX * 10})
+
+    def same(a, b):
+        return (a['series'] != b['series'] and a['what'] == b['what'] and abs(a['row'] - b['row']) <= SAME_PLACE_CELLS
+                and abs(a['col'] - b['col']) <= SAME_PLACE_CELLS and a['before'] < b['after'] and b['before'] < a['after'])
+
+    x0, y0, x1, y1 = box(site)
+    found, used = [], set()
+    for i, e in enumerate(events):
+        group = [j for j, f in enumerate(events) if j == i or same(e, f)]
+        if len(group) < 2 or i in used:
+            continue
+        used.update(group)
+        members = [events[j] for j in group]
+        found.append({'what': e['what'], 'between': [max(m['before'] for m in members), min(m['after'] for m in members)],
+                      'lat': round(y1 - e['row'] * CELL_PX / px * (y1 - y0), 5), 'lon': round(x0 + e['col'] * CELL_PX / px * (x1 - x0), 5),
+                      'length_m': max(m['length_m'] for m in members), 'series': sorted(m['series'] for m in members),
+                      'pairs': [[m['before'], m['after']] for m in members]})
+    (out / f'changes_{site}.json').write_text(json.dumps({'passes': n, 'candidates': len(events), 'events': found}, indent=1))
+    print(f"{site}: {n} passes, {len(events)} candidate changes, {len(found)} seen by two series or more")
+    for f in found:
+        print(f"  {f['what']} between {f['between'][0][:10]} and {f['between'][1][:10]}, about {f['length_m']} m, "
+              f"at {f['lat']} {f['lon']}, series {', '.join(f['series'])}")
+
+
 def fetch(out: Path, since: datetime, sites: list, only: int = 0) -> None:
     token = copernicus.get_token()
     started = datetime.now(timezone.utc)
@@ -194,7 +273,7 @@ def fetch(out: Path, since: datetime, sites: list, only: int = 0) -> None:
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument('what', choices=['fetch', 'series'])
+    ap.add_argument('what', choices=['fetch', 'series', 'changes'])
     ap.add_argument('--out', required=True)
     ap.add_argument('--since', default='2026-01-01')
     ap.add_argument('--only', type=int, default=0, help='download only the newest N passes per site (to try it out)')
@@ -203,6 +282,8 @@ def main() -> int:
     out = Path(a.out)
     if a.what == 'fetch':
         fetch(out, parse(a.since + 'T00:00:00Z'), a.sites.split(','), a.only)
+    elif a.what == 'changes':
+        changes(out)
     else:
         series(out)
     return 0

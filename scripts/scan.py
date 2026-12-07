@@ -15,12 +15,22 @@ Measured in reverse as well: of the ships AIS puts inside the image, how many th
 
 Writes OUT/scan.json and a radar picture of every object left over. Images are kept in OUT/cache, so a
 second run costs no satellite quota.
+
+As a job (the radar workflow runs it until TRIAL_UNTIL):
+
+    python scripts/scan.py --job
+
+scans every new pass over AREAS at 80 m and adds it to data/detections/<month>.json: each object with its
+position, size, the AIS ship it matched if any, whether it is a fixed object (same spot in three passes) and
+whether an object without AIS was seen again in another pass within 24 h. Tested 2026-12-07: 80 m pixels find the
+same 62 known ships of 60 m or more as 40 m, for a quarter of the quota (about 30 units a day for both areas).
 """
 
 import argparse
 import json
 import math
 import sys
+import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -36,6 +46,13 @@ BASE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(BASE))
 from src import barentswatch, copernicus, kystdatahuset, radar, zones  # noqa: E402
 
+AREAS = {'bear_island': [14.5, 73.4, 18.5, 74.5],        # fishing ground; north of 74.5 the satellite uses another mode
+         'varanger': [26.0, 70.6, 31.8, 73.3]}           # the approaches to the Varanger fjord and the Kola coast
+TRIAL_UNTIL = '2026-12-22'   # the job stops by itself after this day
+JOB_RES_M = 80
+JOB_LOOKBACK_H = 48
+JOB_MIN_COVER = 0.6
+JOB_MONTH_UNITS = 8500       # of Copernicus's 10,000 a month, counted in data/units.json with the position check
 TILE_KM = 96                 # Process API limit is 2500 px a side = 100 km at 40 m
 RES_M = 40
 SHIP_MIN_M = 60              # the detector is validated for ships this long (src/radar.py)
@@ -51,6 +68,7 @@ SURE_FIX_MIN = 10            # 'AIS says it is here' for the detection rate: a f
 FIXED_M = 300                # same spot, for fixed objects (a production ship swings round its mooring)
 FIXED_MIN_PASSES = 3
 DUPLICATE_M = 500            # one ship cut in two by a tile edge
+TWICE_H, TWICE_KN = 24, 20   # 'seen twice': another pass within this many hours, within reach at this speed
 CHIP_KM = 8
 
 
@@ -120,10 +138,20 @@ def passes(scenes: list, area) -> list:
 
 
 # ---------- radar ----------
+def coarsen(vh: np.ndarray, f: int) -> np.ndarray:
+    """Average f x f pixels into one (power, not decibels). A block with any no-data is no-data."""
+    h, w = (vh.shape[0] // f) * f, (vh.shape[1] // f) * f
+    return vh[:h, :w].reshape(h // f, f, w // f, f).mean(axis=(1, 3))
+
+
 def fetch(token: str, tile: list, first_iso: str, cache: Path, used: list) -> np.ndarray:
-    name = cache / f"vh_{first_iso.replace(':', '').replace('-', '')}_{'_'.join(str(v) for v in tile)}.npz"
+    stem = f"{first_iso.replace(':', '').replace('-', '')}_{'_'.join(str(v) for v in tile)}.npz"
+    fine = cache / f"vh_{stem}"                                   # 40 m
+    name = fine if RES_M == 40 else cache / f"vh{RES_M}_{stem}"
     if name.exists():
         return np.load(name)['vh']
+    if RES_M > 40 and RES_M % 40 == 0 and fine.exists():          # test coarser pixels on images already paid for
+        return coarsen(np.load(fine)['vh'], RES_M // 40)
     vh = copernicus.download_vh16(token, tile, first_iso, RES_M)
     used.append(copernicus.units(vh.shape[1], vh.shape[0]))
     np.savez_compressed(name, vh=vh)
@@ -315,7 +343,95 @@ def mark_fixed(results: list) -> list:
              'length_m': max(o['length_m'] for o in s['objects'])} for s in fixed]
 
 
+def seen_twice(report: dict) -> None:
+    """A left-over object counts as seen twice when another pass within 24 h has a left-over object a ship could have reached."""
+    left = [(parse(p['time']), o) for p in report['passes'] for o in p['detections'] if o['kind'] == 'none' and o['ship_sized']]
+    for t, o in left:
+        for u, q in left:
+            hours = abs((u - t).total_seconds()) / 3600
+            if q is not o and 0.5 <= hours <= TWICE_H and km(o['lat'], o['lon'], q['lat'], q['lon']) <= 2 + TWICE_KN * 1.852 * hours:
+                o['seen_twice'] = True
+
+
+def classify(store: dict) -> None:
+    """Across everything stored for an area: which objects are fixed, which are left over, which were seen twice."""
+    for area in AREAS:
+        hist = sorted((p for p in store['passes'] if p['area'] == area), key=lambda p: p['time'])
+        for p in hist:
+            for o in p['detections']:
+                o.pop('fixed', None); o.pop('seen_twice', None)
+        mark_fixed([{'objects': p['detections']} for p in hist])
+        for p in hist:
+            for o in p['detections']:
+                o['kind'] = 'ais' if o.get('ais') else 'fixed' if o.get('fixed') else 'none'
+                o['ship_sized'] = o['length_m'] >= SHIP_MIN_M and o['peak_db'] >= SHIP_MIN_PEAK_DB
+        seen_twice({'passes': hist})
+        for p in hist:
+            left = [o for o in p['detections'] if o['kind'] == 'none' and o['ship_sized'] and not o['inside_12nm']]
+            p['left'] = len(left)
+            p['left_seen_twice'] = sum(o.get('seen_twice', False) for o in left)
+
+
+def job(store_dir: Path) -> int:
+    """Scan every new pass over AREAS and add it to <store_dir>/detections/<month>.json."""
+    global RES_M
+    now = datetime.now(timezone.utc)
+    if f'{now:%Y-%m-%d}' > TRIAL_UNTIL:
+        print(f"Sea scan trial ended {TRIAL_UNTIL}.")
+        return 0
+    month = f'{now:%Y-%m}'
+    units_path = store_dir / 'units.json'
+    units = json.loads(units_path.read_text()) if units_path.exists() else {}
+    if units.get(month, 0) >= JOB_MONTH_UNITS:
+        print(f"Satellite quota for {month} spent ({units[month]:.0f} units): no sea scan.")
+        return 0
+    path = store_dir / 'detections' / f'{month}.json'
+    path.parent.mkdir(parents=True, exist_ok=True)
+    store = json.loads(path.read_text()) if path.exists() else {'res_m': JOB_RES_M, 'areas': AREAS, 'passes': []}
+    RES_M = JOB_RES_M
+    cop, bw = copernicus.get_token(), barentswatch.get_token()
+    tmp = Path(tempfile.mkdtemp())
+    (tmp / 'cache').mkdir()
+    used, new = [], 0
+    for area, bbox in AREAS.items():
+        coast = Coast(bbox)
+        done = [parse(p['time']) for p in store['passes'] if p['area'] == area]
+        scenes = [s for s in copernicus.find_scenes(cop, bbox, iso(now - timedelta(hours=JOB_LOOKBACK_H)), iso(now))
+                  if 'VH' in (s['polarizations'] or [])]
+        for p in passes(scenes, box(*bbox)):
+            if p['cover'] < JOB_MIN_COVER or any(abs((parse(p['time']) - d).total_seconds()) < 300 for d in done):
+                continue
+            try:
+                r = scan_pass(p, bbox, coast, cop, bw, tmp, used)
+            except Exception as exc:
+                print(f"  {area} {p['time']}: failed: {exc}")
+                continue
+            store['passes'].append({
+                'area': area, 'time': r['time'], 'orbit': r['orbit'], 'direction': r['direction'], 'cover': r['cover'],
+                'km2': r['km2'], 'km2_outside_12nm': r['km2_outside_12nm'], 'ais_ships': len(r['ships']),
+                'detections': [{k: o[k] for k in ('lat', 'lon', 'length_m', 'peak_db', 'contrast_db', 'inside_12nm')}
+                               | ({'ais': o['ais']} if o.get('ais') else {}) for o in r['objects']]})
+            new += 1
+    classify(store)
+    store['passes'].sort(key=lambda p: p['time'])
+    path.write_text(json.dumps(store, indent=1, ensure_ascii=False))
+    units[month] = round(units.get(month, 0) + sum(used), 1)
+    units_path.write_text(json.dumps(units, indent=1))
+    for p in store['passes'][-new:] if new else []:
+        sized = [o for o in p['detections'] if o['ship_sized']]
+        print(f"  {p['area']:12s} {p['time'][:16]}  {p['km2']:>6,} km2  objects {len(sized)}: on AIS {sum(o['kind'] == 'ais' for o in sized)}, "
+              f"fixed {sum(o['kind'] == 'fixed' for o in sized)}, left over outside 12 nm {p['left']} (seen twice {p['left_seen_twice']})")
+    total = sum(p['left'] for p in store['passes'])
+    print(f"{new} new passes, {sum(used):.0f} satellite units ({units[month]:.0f} this month); "
+          f"{len(store['passes'])} passes stored for {month}, {total} left-over objects, "
+          f"{sum(p['left_seen_twice'] for p in store['passes'])} of them seen twice")
+    return 0
+
+
 def main() -> int:
+    if '--job' in sys.argv:
+        i = sys.argv.index('--store') if '--store' in sys.argv else None
+        return job(Path(sys.argv[i + 1]) if i else BASE / 'data')
     ap = argparse.ArgumentParser()
     ap.add_argument('--bbox', required=True)
     ap.add_argument('--start', required=True)
@@ -323,7 +439,11 @@ def main() -> int:
     ap.add_argument('--out', required=True)
     ap.add_argument('--passes', type=int, default=5, help='newest passes covering most of the area')
     ap.add_argument('--min-cover', type=float, default=0.8)
+    ap.add_argument('--res', type=int, default=40, help='pixel size in metres; 80 costs a quarter')
+    ap.add_argument('--name', default='scan', help='file name of the result (OUT/<name>.json)')
     a = ap.parse_args()
+    global RES_M
+    RES_M = a.res
     bbox = [float(v) for v in a.bbox.split(',')]
     out = Path(a.out)
     (out / 'cache').mkdir(parents=True, exist_ok=True)
@@ -350,7 +470,7 @@ def main() -> int:
         static = {}
 
     report = {'bbox': bbox, 'generated': iso(datetime.now(timezone.utc)), 'units_used': round(sum(used), 1),
-              'fixed': fixed, 'passes': []}
+              'fixed': fixed, 'res_m': RES_M, 'passes': []}
     for r in results:
         left = []
         for o in r['objects']:
@@ -392,8 +512,11 @@ def main() -> int:
               f" ({pr['left_outside_12nm']} outside 12 nm, {pr['km2_outside_12nm']:,} km2)"
               f"  | known ships found: >= {SHIP_MIN_M} m {pr['known_ships_found']}/{pr['known_ships_60m']},"
               f" 30-{SHIP_MIN_M} m {pr['known_ships_30_60m_found']}/{pr['known_ships_30_60m']}")
-    (out / 'scan.json').write_text(json.dumps(report, indent=1, ensure_ascii=False))
-    print(f"{report['units_used']} units used this run; {len(fixed)} fixed objects; results in {out / 'scan.json'}")
+    seen_twice(report)
+    (out / f'{a.name}.json').write_text(json.dumps(report, indent=1, ensure_ascii=False))
+    twice = sum(o.get('seen_twice', False) for p in report['passes'] for o in p['detections'])
+    print(f"{report['units_used']} units used this run; {len(fixed)} fixed objects; left-over objects seen in two passes: {twice}; "
+          f"results in {out / (a.name + '.json')}")
     return 0
 
 

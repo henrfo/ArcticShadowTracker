@@ -82,7 +82,8 @@ def find_scenes(token: str, bbox: list, start_iso: str, end_iso: str) -> list:
     found = {f['properties']['datetime']: {'time': f['properties']['datetime'], 'geometry': f['geometry'],
                                            'orbit': f['properties'].get('sat:relative_orbit'),
                                            'direction': f['properties'].get('sat:orbit_state'),
-                                           'polarizations': f['properties'].get('sar:polarizations')}
+                                           'polarizations': f['properties'].get('sar:polarizations'),
+                                           'platform': f['properties'].get('platform')}
              for f in resp.json().get('features', [])}
     return [found[t] for t in sorted(found)]
 
