@@ -48,6 +48,14 @@ jobs:
           BARENTSWATCH_CLIENT_SECRET: ${{ secrets.BARENTSWATCH_CLIENT_SECRET }}
         run: python scripts/verify_watched.py
 
+      - name: Follow ships not on AIS that keep close to a ship on AIS (open cases)
+        continue-on-error: true
+        env:
+          SENTINEL_CLIENT_ID: ${{ secrets.SENTINEL_CLIENT_ID }}
+          SENTINEL_CLIENT_SECRET: ${{ secrets.SENTINEL_CLIENT_SECRET }}
+          BARENTSWATCH_CLIENT_SECRET: ${{ secrets.BARENTSWATCH_CLIENT_SECRET }}
+        run: python scripts/beside.py --follow
+
       - name: Sea scan trial to 2026-12-22 (ships on radar that are not on AIS, two areas, 80 m)
         continue-on-error: true
         env:
@@ -75,7 +83,7 @@ jobs:
           python - <<'EOF'
           import json, os
           keep = {r['image'] for c in json.load(open('data/cases.json'))['cases'] for r in c['radar'] if r.get('image')}
-          keep |= {r['image'] for c in json.load(open('data/cases.json'))['cases'] for r in c.get('satellite_checks', []) if r.get('image')}
+          keep |= {r['image'] for c in json.load(open('data/cases.json'))['cases'] for r in c.get('satellite_checks', []) + c.get('checks', []) if r.get('image')}
           if os.path.exists('data/verified.json'):
               keep |= {r['image'] for s in json.load(open('data/verified.json')).values() for r in s['checks'] if r.get('image')}
           for f in os.listdir('/tmp/ri'):

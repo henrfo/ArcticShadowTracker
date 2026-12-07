@@ -120,6 +120,13 @@ from 224 cargo ships and tankers of 100 m or more (694,000 fixes) there was no i
       least 1,000 m from image edges, are kept.</td></tr>
 </table>
 
+<h3>Ships not on AIS</h3>
+<p>In two areas (the Bear Island fishing ground and the Varanger approaches) every Sentinel-1 pass is scanned for
+ship-sized objects, and the ships on AIS at that minute and fixed objects are taken away. When an object without AIS
+lies near a ship that is on AIS, every pass along that ship's track is examined at 10 m in both radar channels. An
+object 0.6 to 2.7 nm from the AIS ship that shows in both channels, with no other AIS ship at that spot, is counted;
+two such passes open a case. Radar does not show whose ship it is.</p>
+
 <h3>Subsea infrastructure</h3>
 <table>
   <tr><td>Loitering</td><td>Below 4 kn for 30 min or more within 0.5 nm of a cable or pipeline, at least 1.6 nm from land.</td></tr>

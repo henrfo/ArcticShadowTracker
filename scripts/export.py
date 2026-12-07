@@ -54,7 +54,7 @@ def main() -> int:
     write(out, 'ships', ships, watch['updated'])
 
     rows = [{'ref': c.get('ref', ''), 'kind': c.get('kind') or 'dark_coastal', 'status': c['status'], 'name': c['name'],
-             'mmsi': c['mmsi'], 'imo': blank(c.get('imo')), 'category': c['watch'], 'flag': c['country'],
+             'mmsi': blank(c.get('mmsi')), 'imo': blank(c.get('imo')), 'category': c['watch'], 'flag': blank(c.get('country')),
              'since_utc': c['since'], 'end_utc': c.get('end') or (c.get('back') or {}).get('time') or '',
              'lat': c['last']['lat'], 'lon': c['last']['lon'], 'backtest': bool(c.get('backtest')),
              'link': f"{PAGE}/#case={c.get('ref') or c['id']}"}

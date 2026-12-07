@@ -107,6 +107,21 @@ def opened_text(c: dict) -> tuple:
             f"Map: {link(c)}",
         ])
         return t, body
+    if c.get('kind') == 'no_ais':
+        seen = [x for x in c['checks'] if x['result'] == 'beside']
+        by = c['beside']['name']
+        size = (f" Radar length about {c['radar_length_m'][0]} to {c['radar_length_m'][1]} m." if c.get('radar_length_m') else '')
+        t = f"{c.get('ref', '')} · Ship not on AIS beside {by}".lstrip(' ·')
+        body = '\n'.join([
+            f"Sentinel-1 radar shows a ship that is not on AIS {nm(min(x['other']['km'] for x in seen))} to "
+            f"{nm(max(x['other']['km'] for x in seen))} from **{by}** in {len(seen)} images, {when(seen[0]['time'])} to {when(seen[-1]['time'])}.{size}",
+            '',
+            *[f"- {when(x['time'])}: {place(x['other']['lat'], x['other']['lon'])}, {nm(x['other']['km'])} from {by}" for x in seen],
+            '',
+            "Radar does not show whose ship it is.",
+            f"Map: {link(c)}",
+        ])
+        return t, body
     if c.get('kind') == 'position_unconfirmed':
         checks = c['satellite_checks']
         no = [x for x in checks if x['verdict'] == 'not_found']
