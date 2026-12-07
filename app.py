@@ -20,10 +20,14 @@ def index():
     return send_file(PAGE)
 
 
-@app.route('/<any("watch.json", "cases.json", "verified.json", "seen.json", "digest.json", "status.json"):name>')
+DATA_TYPES = {'json': 'application/json', 'geojson': 'application/geo+json', 'csv': 'text/csv; charset=utf-8'}
+
+
+@app.route('/<any("watch.json", "cases.json", "verified.json", "seen.json", "digest.json", "status.json",'
+           ' "ships.csv", "ships.geojson", "cases.csv", "cases.geojson"):name>')
 def data(name):
     upstream = requests.get(f'{PAGES}/{name}', timeout=15)
-    return Response(upstream.content, status=upstream.status_code, mimetype='application/json',
+    return Response(upstream.content, status=upstream.status_code, mimetype=DATA_TYPES[name.rsplit('.', 1)[1]],
                     headers={'Cache-Control': 'no-store'})
 
 
