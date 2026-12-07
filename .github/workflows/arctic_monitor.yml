@@ -6,7 +6,7 @@ concurrency:
 
 on:
   schedule:
-    - cron: '*/5 * * * *'   # Every 5 minutes
+    - cron: '7,22,37,52 * * * *'   # fallback only: GitHub runs schedules hours late; the Fly server starts this job (app.py)
   workflow_dispatch:         # Manual trigger for testing
 
 jobs:

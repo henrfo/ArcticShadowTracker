@@ -2,8 +2,17 @@
 
 The data files are produced by the GitHub Actions jobs and published to
 GitHub Pages; this server only passes them through.
+
+It also starts those jobs on time. GitHub's own scheduler runs them hours late (two AIS runs on
+2026-12-07 against a five-minute schedule), so when the secret GH_DISPATCH_TOKEN is set (a GitHub token
+that may start workflows in this repository), a timer here starts each job when its last run is old enough.
 """
 
+import os
+import random
+import threading
+import time
+from datetime import datetime, timezone
 from pathlib import Path
 
 import requests
@@ -14,13 +23,48 @@ PAGE = Path(__file__).parent / 'web' / 'index.html'
 
 app = Flask(__name__)
 
+WORKFLOWS = 'https://api.github.com/repos/henrfo/ArcticShadowTracker/actions/workflows'
+JOBS = {'arctic_monitor.yml': 15, 'satellite_monitor.yml': 180}      # minutes between runs
+DISPATCH_TOKEN = os.getenv('GH_DISPATCH_TOKEN')
+TIMER = {'on': bool(DISPATCH_TOKEN), 'started': {}, 'error': None}
+
+
+def start_due_jobs() -> None:
+    """Start each job whose newest run, by anyone, is older than its interval."""
+    headers = {'Authorization': f'Bearer {DISPATCH_TOKEN}', 'Accept': 'application/vnd.github+json'}
+    for workflow, every in JOBS.items():
+        runs = requests.get(f'{WORKFLOWS}/{workflow}/runs', params={'per_page': 1}, headers=headers, timeout=15)
+        runs.raise_for_status()
+        newest = runs.json()['workflow_runs'][:1]
+        age = (datetime.now(timezone.utc) - datetime.fromisoformat(newest[0]['created_at'].replace('Z', '+00:00'))
+               ).total_seconds() / 60 if newest else every
+        if age >= every:
+            requests.post(f'{WORKFLOWS}/{workflow}/dispatches', headers=headers, json={'ref': 'main'},
+                          timeout=15).raise_for_status()
+            TIMER['started'][workflow] = datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+
+
+def timer() -> None:
+    time.sleep(random.uniform(0, 60))            # two server processes: do not check at the same second
+    while True:
+        try:
+            start_due_jobs()
+            TIMER['error'] = None
+        except Exception as exc:
+            TIMER['error'] = str(exc)[:200]
+        time.sleep(60)
+
+
+if DISPATCH_TOKEN:
+    threading.Thread(target=timer, daemon=True).start()
+
 
 @app.route('/')
 def index():
     return send_file(PAGE)
 
 
-DATA_TYPES = {'json': 'application/json', 'geojson': 'application/geo+json', 'csv': 'text/csv; charset=utf-8'}
+DATA_TYPES = {'json': 'application/json', 'geojson': 'application/geo+json', 'csv': 'text/csv'}
 
 
 @app.route('/<any("watch.json", "cases.json", "verified.json", "seen.json", "digest.json", "status.json",'
@@ -43,7 +87,7 @@ def static_file(name):          # font, tab icon, link preview image (404 for an
 
 @app.route('/health')
 def health():
-    return {'status': 'ok'}
+    return {'status': 'ok', 'timer': TIMER}
 
 
 if __name__ == '__main__':
