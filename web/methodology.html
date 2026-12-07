@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Method · Arctic Shadow Tracker</title>
+<meta name="description" content="How Arctic Shadow Tracker selects ships, what it checks, the thresholds it uses, and its known limits.">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<style>
+  @font-face { font-family:'Inter'; src:url(fonts/inter-latin-wght.woff2) format('woff2'); font-weight:100 900; font-display:swap; }
+  :root { --bg:#121314; --fg:#e4e5e6; --muted:#8a8e93; --line:#25272a; --panel:#18191b; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:15px/1.6 Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+         -webkit-font-smoothing:antialiased; }
+  header { display:flex; justify-content:space-between; align-items:center; padding:22px 36px; border-bottom:1px solid var(--line); }
+  header a { color:var(--fg); text-decoration:none; font-weight:650; font-size:18px; display:flex; align-items:center; gap:10px; }
+  header nav a { font-weight:400; font-size:14px; color:var(--muted); } header nav a:hover { color:var(--fg); }
+  main { max-width:780px; margin:0 auto; padding:36px 28px 80px; }
+  h1 { font-size:26px; font-weight:650; letter-spacing:-.01em; margin:0 0 6px; }
+  .meta { color:var(--muted); font-size:13px; margin-bottom:28px; }
+  h2 { font-size:12px; font-weight:600; letter-spacing:.12em; text-transform:uppercase; color:var(--muted);
+       margin:40px 0 10px; padding-bottom:8px; border-bottom:1px solid var(--line); }
+  h3 { font-size:15px; font-weight:600; margin:24px 0 6px; }
+  p, li { color:#cfd1d4; } a { color:var(--fg); }
+  table { width:100%; border-collapse:collapse; font-size:13.5px; margin:8px 0 4px; }
+  th { text-align:left; font-weight:600; color:var(--muted); font-size:12px; border-bottom:1px solid var(--line); padding:6px 10px 6px 0; }
+  td { border-bottom:1px solid var(--line); padding:7px 10px 7px 0; vertical-align:top; color:#cfd1d4; }
+  td:first-child { color:var(--fg); white-space:nowrap; }
+  .note { color:var(--muted); font-size:13.5px; }
+  footer { border-top:1px solid var(--line); padding:14px 36px; color:var(--muted); font-size:12px; }
+  footer a { color:var(--muted); }
+</style>
+</head>
+<body>
+<header>
+  <a href="./"><svg width="18" height="18" viewBox="0 0 32 32" aria-hidden="true"><path d="M16 5 L23.5 26 L16 21 L8.5 26 Z" fill="#c9ccd1"/></svg>Arctic Shadow Tracker</a>
+  <nav><a href="./">Map</a></nav>
+</header>
+<main>
+<h1>Method</h1>
+<div class="meta">Distances in nautical miles (nm), times in UTC</div>
+
+<p>Arctic Shadow Tracker follows shadow-fleet, Russian and Chinese ships in Norwegian waters and tests what their AIS
+transmissions claim: that they are transmitting, where they are, what they do over subsea infrastructure, and who they
+are. A claim that does not hold up opens a case with its evidence. This page states the rules, thresholds and limits
+behind every case.</p>
+
+<h2>Which ships</h2>
+<table>
+  <tr><th>Category</th><th>Rule</th></tr>
+  <tr><td>Sanctioned</td><td>IMO number on a sanctions or shadow-fleet list (OpenSanctions: US, EU, UK, Switzerland, Canada,
+      Ukraine and others). Matched by IMO, which does not change when a ship is renamed or reflagged.</td></tr>
+  <tr><td>Russian</td><td>Russian flag (MMSI prefix 273).</td></tr>
+  <tr><td>Chinese</td><td>Chinese or Hong Kong flag (MMSI prefixes 412, 413, 414, 477).</td></tr>
+  <tr><td>Shadow-flag tanker</td><td>Tanker under a flag commonly used by the shadow fleet (for example Gabon, Cameroon,
+      Comoros, Sierra Leone, Cook Islands, Palau). Mainstream open registries are excluded.</td></tr>
+  <tr><td>Norwegian military and police</td><td>Norwegian vessels reporting AIS type 35 (military) or 55 (law
+      enforcement). Shown for context, not checked.</td></tr>
+</table>
+
+<h2>Sources</h2>
+<table>
+  <tr><th>Source</th><th>Used for</th><th>Updated</th><th>Licence</th></tr>
+  <tr><td>BarentsWatch AIS<br><span class="note">Norwegian Coastal Administration</span></td><td>Positions, tracks, coverage
+      (coast stations, offshore installations, AIS satellites)</td><td>Every run, about every 30 min</td><td>NLOD</td></tr>
+  <tr><td>Danish Maritime Authority AIS</td><td>Cross-check of gaps south of 60°N</td><td>Daily files, about 3 days
+      later</td><td>As published by the DMA</td></tr>
+  <tr><td>Copernicus Sentinel-1</td><td>Radar images: position checks and searches during gaps</td><td>Each new image,
+      checked every 6 h</td><td>Copernicus open licence</td></tr>
+  <tr><td>OpenSanctions</td><td>Sanctions and shadow-fleet lists, names, flags</td><td>Weekly</td><td>CC BY-NC 4.0</td></tr>
+  <tr><td>Reference layers</td><td>Subsea cables (TeleGeography), pipelines (EMODnet), territorial waters and zones
+      (Kartverket), airports and heliports (OurAirports)</td><td>Static</td><td>As published</td></tr>
+</table>
+<p class="note">Contains modified Copernicus Sentinel data 2026.</p>
+
+<h2>Checks</h2>
+
+<h3>AIS transmission gap, coastal</h3>
+<table>
+  <tr><td>Gap</td><td>More than 3 h without AIS, last heard by a coast or offshore station.</td></tr>
+  <tr><td>Where</td><td>Inside Norwegian territorial waters (12 nm) or within 8 nm of them, or within 13.5 nm of an
+      offshore platform. Outside these, Norwegian receivers do not reliably hear every ship.</td></tr>
+  <tr><td>Coverage proof</td><td>At least 2 other ships each heard 10 or more times by Norwegian stations within
+      3.6 nm of the ship's projected position, 30 to 90 min after the gap began.</td></tr>
+  <tr><td>Danish cross-check</td><td>South of 60°N, the gap is checked against Danish AIS once published. If Danish
+      stations heard the ship within 6 h of the gap's start, the case is cleared.</td></tr>
+</table>
+
+<h3>AIS transmission gap, offshore</h3>
+<table>
+  <tr><td>Ships</td><td>Cargo ships and tankers only (AIS types 70-89); fishing vessels' offshore AIS is too unreliable.</td></tr>
+  <tr><td>Track</td><td>At least 8 positions in the 12 h before the gap, no implied speed above 30 kn.</td></tr>
+  <tr><td>Gap</td><td>More than 12 h inside Norway's exclusive economic zone or the Svalbard zone.</td></tr>
+  <tr><td>Coverage proof</td><td>At least 2 other ships each heard 3 or more times within 27 nm of the projected position,
+      1 to 7 h after the gap began.</td></tr>
+</table>
+
+<h3>Satellite search during a gap</h3>
+<p>Sentinel-1 images taken up to 48 h into a gap are searched along the projected route, where the search radius stays
+within 16 nm. Ships transmitting AIS at the image time are excluded (match within 0.8 nm). A remaining object of 60 m
+or more near the projected position is reported as a ship without AIS.</p>
+
+<h3>Position check</h3>
+<p>Each time a Sentinel-1 image covers a sanctioned ship of 100 m or more in Norwegian waters, its AIS position at the
+image time is compared with the image. A ship within 0.8 nm confirms the position. Two consecutive images with no ship
+at the broadcast position open a case, and every later image of that position is added to it. Any other ship can be
+checked the same way; AST-2026-005 was found by comparing every ship on AIS with the radar images of one area.</p>
+<table>
+  <tr><td>AIS position at the image time</td><td>Between two fixes no more than 20 min before and after the image; or,
+      for a ship that moved less than 0.5 nm between fixes up to 60 min either side, between those; or one fix within
+      5 min from a ship doing 5 kn or less.</td></tr>
+</table>
+<table>
+  <tr><td>Ship detection</td><td>VH polarisation, 40 m pixels. A pixel is ship-like if it is at least 10 dB brighter
+      than the mean sea background within 1,000 m (background floor -30 dB); objects of 30 to 1,000 m on water, at
+      least 1,000 m from image edges, are kept.</td></tr>
+</table>
+
+<h3>Subsea infrastructure</h3>
+<table>
+  <tr><td>Loitering</td><td>Below 4 kn for 30 min or more within 0.5 nm of a cable or pipeline, at least 1.6 nm from land.</td></tr>
+  <tr><td>Slowdown</td><td>In transit (7 kn or more), speed falls below 40% of the previous 30-min median within 1.1 nm
+      of a line and stays there for 10 min or more.</td></tr>
+  <tr><td>Repeated crossing</td><td>The same line crossed 3 or more times within 24 h at a median speed of 6 kn or less,
+      crossings at least 1 h apart.</td></tr>
+  <tr><td>Context</td><td>Speed before and after, and where the ship stopped within 24 h. Episodes of one ship within
+      6 h are one case. Positions implying more than 30 kn are dropped as glitches.</td></tr>
+</table>
+
+<h3>Identity</h3>
+<table>
+  <tr><td>IMO number</td><td>Fails the IMO check digit (digits 1-6 weighted 7 to 2; the last digit of the sum is digit 7).</td></tr>
+  <tr><td>Position jumps</td><td>A sanctioned ship's MMSI reported more than 27 nm apart within 10 min, twice or more
+      in 48 h.</td></tr>
+  <tr><td>Record</td><td>Names and flags on the sanctions record are shown next to the broadcast name and flag. Flag
+      registries reported as fraudulent are marked.</td></tr>
+</table>
+
+<h2>Known limits</h2>
+<ul>
+  <li>Norwegian receivers do not hear everything. Near the edge of their range a ship that sails away looks like a ship
+      that switched AIS off; the coverage rules above exist for this reason.</li>
+  <li>Sentinel-1 does not cover every place every day, and radar can miss small ships and ships in heavy sea. A
+      missing echo is weaker evidence than a present one.</li>
+  <li>AIS can be spoofed. Positions are treated as claims to test, not facts.</li>
+  <li>Sanctions lists differ between jurisdictions and change. A ship is listed here if any source on OpenSanctions lists it.</li>
+  <li>Ships without AIS that were never matched to a gap are outside the scope of this method.</li>
+</ul>
+
+<h2>Corrections</h2>
+<table>
+  <tr><th>Case</th><th>What happened</th><th>Outcome</th></tr>
+  <tr><td>AST-2026-003 ATLANT</td><td>Flagged as an AIS gap in the Skagerrak, at the edge of Norwegian coverage.</td>
+      <td>Cleared: Danish AIS received 1,679 reports in the hour after the gap began. Led to the coverage rule and
+      the Danish cross-check.</td></tr>
+  <tr><td>AST-2026-004 LISTIGA</td><td>Flagged as an AIS gap 19 nm outside Norwegian territorial waters.</td>
+      <td>Set aside: it would not qualify under the coverage rule.</td></tr>
+</table>
+</main>
+<footer>Arctic Shadow Tracker · Independent project, not affiliated with any government or organisation ·
+  <a href="https://github.com/henrfo/ArcticShadowTracker">Source</a></footer>
+</body>
+</html>

@@ -1,0 +1,68 @@
+#!/usr/bin/env python3
+"""
+Downloadable data for the site: ships in the area now and all cases, as CSV and GeoJSON.
+
+    python scripts/export.py site/      # writes ships.csv, ships.geojson, cases.csv, cases.geojson
+
+AIS-derived fields are NLOD (BarentsWatch); sanctions fields are CC BY-NC 4.0 (OpenSanctions).
+"""
+
+import csv
+import json
+import sys
+from pathlib import Path
+
+BASE = Path(__file__).resolve().parent.parent
+PAGE = 'https://arcticshadowtracker.eu'
+LICENCE = ('AIS-derived fields: NLOD (BarentsWatch, Norwegian Coastal Administration). Sanctions fields: '
+           'CC BY-NC 4.0 (OpenSanctions), non-commercial use only. Method: ' + PAGE + '/methodology.html')
+SOURCES = {'us_': 'US', 'eu_': 'EU', 'gb_': 'UK', 'ua_': 'Ukraine', 'ch_': 'Switzerland', 'ca_': 'Canada'}
+
+
+def sanctioned_by(s) -> str:
+    return '; '.join(sorted({n for d in (s or '').split(';') for p, n in SOURCES.items() if d.startswith(p)}))
+
+
+def blank(v):
+    return '' if v is None else v
+
+
+def write(out: Path, name: str, rows: list, generated: str) -> None:
+    with open(out / f'{name}.csv', 'w', newline='', encoding='utf-8') as f:
+        w = csv.DictWriter(f, fieldnames=list(rows[0]) if rows else ['none'])
+        w.writeheader()
+        w.writerows(rows)
+    (out / f'{name}.geojson').write_text(json.dumps({
+        'type': 'FeatureCollection', 'generated': generated, 'licence': LICENCE,
+        'features': [{'type': 'Feature', 'geometry': {'type': 'Point', 'coordinates': [r['lon'], r['lat']]},
+                      'properties': r} for r in rows]}, ensure_ascii=False))
+
+
+def main() -> int:
+    out = Path(sys.argv[1] if len(sys.argv) > 1 else BASE / 'site')
+    watch = json.loads((BASE / 'data' / 'watch.json').read_text())
+    cases = json.loads((BASE / 'data' / 'cases.json').read_text())['cases']
+
+    ships = [{'mmsi': s['mmsi'], 'imo': blank(s.get('imo')), 'name': s['name'], 'category': s['watch'],
+              'flag': s['country'], 'ship_type': blank(s.get('ship_type')), 'length_m': blank(s.get('length_m')),
+              'destination': blank(s.get('destination')), 'lat': s['last']['lat'], 'lon': s['last']['lon'],
+              'speed_kn': blank(s['last'].get('speed')), 'course': blank(s['last'].get('course')),
+              'last_heard_utc': s['last']['time'], 'sanctioned_by': sanctioned_by(s.get('sanction_sources')),
+              'listed_as': '; '.join((s.get('identity') or {}).get('known_as', [])),
+              'sanctions_record': blank(s.get('sanction_url')), 'link': f"{PAGE}/#ship={s['mmsi']}"}
+             for s in watch['ships']]
+    write(out, 'ships', ships, watch['updated'])
+
+    rows = [{'ref': c.get('ref', ''), 'kind': c.get('kind') or 'dark_coastal', 'status': c['status'], 'name': c['name'],
+             'mmsi': c['mmsi'], 'imo': blank(c.get('imo')), 'category': c['watch'], 'flag': c['country'],
+             'since_utc': c['since'], 'end_utc': c.get('end') or (c.get('back') or {}).get('time') or '',
+             'lat': c['last']['lat'], 'lon': c['last']['lon'], 'backtest': bool(c.get('backtest')),
+             'link': f"{PAGE}/#case={c.get('ref') or c['id']}"}
+            for c in sorted(cases, key=lambda c: c.get('ref', ''))]
+    write(out, 'cases', rows, watch['updated'])
+    print(f"Exported {len(ships)} ships and {len(rows)} cases to {out}")
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

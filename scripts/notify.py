@@ -83,7 +83,8 @@ def link(c: dict) -> str:
 
 
 def title(c: dict, what: str) -> str:
-    return f"{c.get('ref', '')} · {what}: {c['name']} ({LABELS.get(c['watch'], c['watch'])})".lstrip(' ·')
+    label = f" ({LABELS[c['watch']]})" if c['watch'] in LABELS else ''
+    return f"{c.get('ref', '')} · {what}: {c['name']}{label}".lstrip(' ·')
 
 
 def opened_text(c: dict) -> tuple:
@@ -107,17 +108,23 @@ def opened_text(c: dict) -> tuple:
         ])
         return t, body
     if c.get('kind') == 'position_unconfirmed':
-        a, b = c['satellite_checks']
-        t = title(c, 'AIS position not confirmed by satellite')
+        checks = c['satellite_checks']
+        no = [x for x in checks if x['verdict'] == 'not_found']
+        seen = [x for x in checks if x['verdict'] == 'confirmed']
+        j = c.get('ais_jump')
+        t = title(c, 'No ship at the AIS position')
         body = '\n'.join([
-            f"Two Sentinel-1 satellite images covered the position **{c['name']}** was broadcasting, and no ship was there:",
+            f"Sentinel-1 radar shows no ship at the position **{c['name']}** broadcast, in {len(no)} "
+            f"image{'s' if len(no) != 1 else ''} from {when(no[0]['time'])} to {when(no[-1]['time'])}.",
             '',
-            f"- {when(a['time'])}: AIS said {place(a['ais']['lat'], a['ais']['lon'])}, nothing ship-sized within {nm(1.5)}",
-            f"- {when(b['time'])}: AIS said {place(b['ais']['lat'], b['ais']['lon'])}, nothing ship-sized within {nm(1.5)}",
+            *([f"- Before that, {len(seen)} image{'s' if len(seen) != 1 else ''} with a ship at its AIS position, "
+               f"the last at {when(seen[-1]['time'])}"] if seen else []),
+            *([f"- {when(j['time'])}: AIS position {nm(j['km'])} from the one {j['minutes']} min earlier, which would take {j['knots']} kn"] if j else []),
+            f"- Latest image: {when(no[-1]['time'])}, AIS position {place(no[-1]['ais']['lat'], no[-1]['ais']['lon'])}, "
+            f"no ship-sized object within {nm(1.5)}",
+            f"- {c.get('ship_type') or 'Ship'}, {c['country']} flag · IMO {c.get('imo') or 'not given'} · MMSI {c['mmsi']}",
             '',
-            "The broadcast position may be false (spoofing). The same check found every other sanctioned ship within "
-            f"{nm(0.1)}-{nm(0.5)} of its AIS position.",
-            f"- IMO {c.get('imo') or '?'} · MMSI {c['mmsi']}",
+            "Radar shows where a ship is not. It does not show where this one is.",
             f"Map: {link(c)}",
         ])
         return t, body

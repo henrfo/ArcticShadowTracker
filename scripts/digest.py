@@ -27,7 +27,7 @@ POSTED = DATA / 'digest.json'
 PAGE = 'https://arcticshadowtracker.eu'
 REPO = os.getenv('GITHUB_REPOSITORY', 'henrfo/ArcticShadowTracker')
 KINDS = {'dark_coastal': 'AIS transmission gap', 'dark_offshore': 'AIS transmission gap (offshore)',
-         'position_unconfirmed': 'AIS position not confirmed by satellite',
+         'position_unconfirmed': 'No ship at the AIS position',
          'over_infrastructure': 'loitering over subsea infrastructure', 'identity': 'identity discrepancy'}
 
 

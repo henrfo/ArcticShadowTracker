@@ -73,7 +73,8 @@ def update_from_events(cases: list, ships: list, events: list, now: datetime) ->
             changes += 1
     for case in cases:
         since = datetime.fromisoformat(case['since'].replace('Z', '+00:00'))
-        if case['status'] == 'dark' and now - since > timedelta(days=LOST_AFTER_DAYS):
+        gap = case.get('kind', 'dark_coastal') in ('dark_coastal', 'dark_offshore')     # only an AIS gap can be 'lost'
+        if gap and case['status'] == 'dark' and now - since > timedelta(days=LOST_AFTER_DAYS):
             case['status'] = 'lost'
             changes += 1
     return changes
