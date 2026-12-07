@@ -101,10 +101,14 @@ within 16 nm. Ships transmitting AIS at the image time are excluded (match withi
 or more near the projected position is reported as a ship without AIS.</p>
 
 <h3>Position check</h3>
-<p>Each time a Sentinel-1 image covers a sanctioned ship of 100 m or more in Norwegian waters, its AIS position at the
-image time is compared with the image. A ship within 0.8 nm confirms the position. Two consecutive images with no ship
-at the broadcast position open a case, and every later image of that position is added to it. Any other ship can be
-checked the same way; AST-2026-005 was found by comparing every ship on AIS with the radar images of one area.</p>
+<p>Each time a Sentinel-1 image covers a cargo ship or tanker of 100 m or more in Norwegian waters, at least 2.7 nm
+from land, its AIS position at the image time is compared with the image. A ship within 0.8 nm confirms the position.
+Checked first: ships whose AIS position made an impossible jump (more than 5.4 nm between two fixes that would take
+more than 30 kn), ships lying still outside 12 nm, and sanctioned ships. A case opens after two images in a row without
+the ship for a sanctioned ship and three for any other; every later image of that position is added to it.</p>
+<p class="note">Up to 7 December 2026: in 106 checks of other ships, radar found the ship every time. In seven days of AIS
+from 224 cargo ships and tankers of 100 m or more (694,000 fixes) there was no impossible jump. AST-2026-005 made one on
+28 November.</p>
 <table>
   <tr><td>AIS position at the image time</td><td>Between two fixes no more than 20 min before and after the image; or,
       for a ship that moved less than 0.5 nm between fixes up to 60 min either side, between those; or one fix within

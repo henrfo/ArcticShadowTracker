@@ -1,8 +1,9 @@
 name: Radar investigation
 
-# For every open case (a watched ship that went dark), check Sentinel-1 radar images
-# taken during the silence: is the ship still there with its AIS off?
-# Does nothing (and uses no satellite quota) when there are no open cases.
+# Sentinel-1 radar against AIS:
+#   - for every open AIS-gap case, images taken during the gap: is the ship still there with its AIS off?
+#   - for cargo ships and tankers of 100 m or more: is the ship where its AIS says? (scripts/verify_watched.py)
+# Started every 3 h by the Fly server (app.py); the schedule below is the fallback.
 
 on:
   schedule:
@@ -40,7 +41,7 @@ jobs:
           BARENTSWATCH_CLIENT_SECRET: ${{ secrets.BARENTSWATCH_CLIENT_SECRET }}
         run: python scripts/investigate.py
 
-      - name: Satellite check of sanctioned ships (is each ship where its AIS says?)
+      - name: Satellite check (is each large ship where its AIS says?)
         env:
           SENTINEL_CLIENT_ID: ${{ secrets.SENTINEL_CLIENT_ID }}
           SENTINEL_CLIENT_SECRET: ${{ secrets.SENTINEL_CLIENT_SECRET }}
@@ -95,7 +96,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data/cases.json data/verified.json data/digest.json data/status.json 2>/dev/null || true
+          git add data/cases.json data/verified.json data/digest.json data/status.json data/units.json 2>/dev/null || true
           if git diff --staged --quiet; then echo "no changes"; exit 0; fi
           git commit -m "Radar investigation $(date -u '+%Y-%m-%d %H:%M UTC')"
           git pull --rebase --autostash origin main

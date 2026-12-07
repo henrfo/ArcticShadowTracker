@@ -521,7 +521,8 @@ function render(watch, cases, verified, seen, digest, status) {
   // the last 7 days in numbers
   const weekAgo = new Date(Date.now() - 7 * 864e5).toISOString();
   const seenWeek = Object.values(seen).filter(r => r.last >= weekAgo);
-  const confirmed = Object.entries(verified).filter(([, v]) => v.checks.some(c => c.verdict === 'confirmed' && c.time >= weekAgo)).length;
+  const confirmed = Object.entries(verified).filter(([, v]) => (v.watch || 'sanctioned') === 'sanctioned' &&       // other large ships are checked too
+    v.checks.some(c => c.verdict === 'confirmed' && c.time >= weekAgo)).length;
   const events = cases.filter(c => c.status !== 'cleared' && !c.backtest && c.since >= weekAgo);
   const n = k => events.filter(c => (c.kind || 'dark_coastal') === k || (k === 'dark' && /^dark/.test(c.kind || 'dark_coastal'))).length;
   const box = el('div', 'week');
