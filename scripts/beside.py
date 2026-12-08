@@ -287,7 +287,7 @@ def follow() -> int:
         print(f"Satellite quota for {month} spent ({units[month]:.0f} units): nothing looked at.")
         return 0
     cases = case_store.load()
-    todo = [c for c in cases if c.get('kind') == 'no_ais' and c.get('beside') and not c.get('ended')
+    todo = [c for c in cases if c.get('kind') == 'no_ais' and c.get('beside') and not c.get('ended') and c['status'] not in ('cleared', 'set_aside')
             and now - vw.parse(c['checks'][-1]['time']) < timedelta(days=FOLLOW_DAYS)]
     queue = json.loads(QUEUE.read_text()) if QUEUE.exists() else {}
     if not todo and not queue:
