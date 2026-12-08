@@ -378,7 +378,8 @@ Copernicus Sentinel data 2026. Sea state: Open-Meteo, CC BY 4.0. How each check 
 Data for every finding: <a href="../cases.csv">cases.csv</a> · <a href="../cases.geojson">cases.geojson</a>.</div>
 </main>
 <footer>Arctic Shadow Tracker · <a href="https://github.com/henrfo/ArcticShadowTracker">Source</a> ·
-  <a href="https://github.com/henrfo/ArcticShadowTracker/issues/new">Contact</a> · <a href="../feed.xml">Feed</a></footer>
+  <a href="https://github.com/henrfo/ArcticShadowTracker/issues/new">Contact</a> · <a href="../feed.xml">Feed</a> ·
+  <a href="https://bsky.app/profile/arcticshadowtrack.bsky.social">Bluesky</a></footer>
 </body>
 </html>
 """

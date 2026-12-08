@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Method · Arctic Shadow Tracker</title>
-<meta name="description" content="How Arctic Shadow Tracker selects ships, what it checks, the thresholds it uses, and its known limits.">
+<meta name="description" content="How Arctic Shadow Tracker compares satellite radar images with where ships say they are, and what it publishes.">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <style>
   @font-face { font-family:'Inter'; src:url(fonts/inter-latin-wght.woff2) format('woff2'); font-weight:100 900; font-display:swap; }
@@ -39,198 +39,77 @@
 <main>
 <h1>Method</h1>
 <div class="meta">Distances in nautical miles (nm), times in UTC</div>
+<p>Ships broadcast where they are over AIS. The Sentinel-1 satellites take radar images that show ships at night and
+through cloud. This site compares the two, and publishes where they disagree.</p>
 
-<p>Arctic Shadow Tracker compares Sentinel-1 radar images with AIS in Norwegian and Barents waters. Two kinds of
-mismatch are published as findings, with the images: radar shows no ship where a ship's AIS says it is, and radar shows a
-ship that is not on AIS. Weaker signals (AIS gaps without a radar image, slowdowns over subsea infrastructure, identity
-errors) go in the log. This page states the rules, thresholds and limits behind each.</p>
+<h2>What is published</h2>
+<p><b>Findings</b>: radar contradicts AIS.</p>
+<ul>
+  <li>No ship at a ship's AIS position in two radar images in a row (three for ships not on a sanctions list), while radar
+      finds the other ships in the same images.</li>
+  <li>A ship that is not on AIS, keeping close to one that is, in two radar images or more.</li>
+</ul>
+<p>A finding ends when radar shows the ship at its AIS position again, or when there are no new images. Each finding has
+its own page with every image.</p>
+<p><b>Log</b>: weaker signals without a radar image: AIS gaps, slowdowns over subsea cables and pipelines, identity
+errors.</p>
 
 <h2>Which ships</h2>
-<table>
-  <tr><th>Category</th><th>Rule</th></tr>
-  <tr><td>Sanctioned</td><td>IMO number on a sanctions or shadow-fleet list (OpenSanctions: US, EU, UK, Switzerland, Canada,
-      Ukraine and others). Matched by IMO, which does not change when a ship is renamed or reflagged.</td></tr>
-  <tr><td>Russian</td><td>Russian flag (MMSI prefix 273).</td></tr>
-  <tr><td>Chinese</td><td>Chinese or Hong Kong flag (MMSI prefixes 412, 413, 414, 477).</td></tr>
-  <tr><td>Shadow-flag tanker</td><td>Tanker under a flag commonly used by the shadow fleet (for example Gabon, Cameroon,
-      Comoros, Sierra Leone, Cook Islands, Palau). Mainstream open registries are excluded.</td></tr>
-  <tr><td>Norwegian military and police</td><td>Norwegian vessels reporting AIS type 35 (military) or 55 (law
-      enforcement). Shown for context, not checked.</td></tr>
-</table>
+<p>Ships on sanctions and shadow-fleet lists (matched by IMO number), Russian and Chinese ships, and Norwegian military and
+police ships for context. Cargo ships and tankers of 100 m or more are checked against radar whatever their flag. Other
+ships on AIS are shown as faint dots.</p>
+
+<h2>How a finding is checked</h2>
+<ul>
+  <li><b>Other ships in the same image.</b> For every image without the ship: did radar find the nearest other ships?</li>
+  <li><b>Sea state.</b> Wave height and wind at the spot and hour; radar sees ships less well in rough sea.</li>
+  <li><b>Who hears the ship.</b> Norwegian land stations hear ships out to about 40 to 70 nm. If they stop hearing a ship
+      while they hear others where it claims to be, its signal does not come from there.</li>
+  <li><b>Its track.</b> Real GPS positions jitter by a few metres. A track that does not is computed.</li>
+  <li><b>The original image.</b> Each picture names its Sentinel-1 scene and links to it in Copernicus Browser.</li>
+</ul>
+
+<h2>Limits</h2>
+<ul>
+  <li>Sentinel-1 does not image every place every day, and misses small ships.</li>
+  <li>Ships without AIS are searched for in five areas, not in all Norwegian waters.</li>
+  <li>Radar does not show whose ship an echo is.</li>
+  <li>Positions that cannot be true (courses over 360&deg;, impossible speeds) are left off the map.</li>
+  <li>GPS interference is measured by aircraft, so there is none to show where no aircraft fly.</li>
+</ul>
 
 <h2>Sources</h2>
 <table>
-  <tr><th>Source</th><th>Used for</th><th>Updated</th><th>Licence</th></tr>
-  <tr><td>BarentsWatch AIS<br><span class="note">Norwegian Coastal Administration</span></td><td>Positions, tracks, coverage
-      (coast stations, offshore installations, AIS satellites)</td><td>Every run, about every 30 min</td><td>NLOD</td></tr>
-  <tr><td>Danish Maritime Authority AIS</td><td>Cross-check of gaps south of 60°N</td><td>Daily files, about 3 days
-      later</td><td>As published by the DMA</td></tr>
-  <tr><td>Copernicus Sentinel-1</td><td>Radar images: position checks and searches during gaps</td><td>Each new image,
-      checked every 6 h</td><td>Copernicus open licence</td></tr>
-  <tr><td>OpenSanctions</td><td>Sanctions and shadow-fleet lists, names, flags</td><td>Weekly</td><td>CC BY-NC 4.0</td></tr>
-  <tr><td>Open-Meteo</td><td>Wave height and wind at each radar image</td><td>Hourly model data</td><td>CC BY 4.0</td></tr>
-  <tr><td>Global Fishing Watch</td><td>Names, flags and registered owners of finding ships, from AIS and public
-      registries</td><td>Weekly per finding</td><td>Non-commercial; credit Global Fishing Watch</td></tr>
-  <tr><td>gpsjam.org</td><td>GPS interference: per hexagon of about 20 km, how many aircraft reported poor GPS
-      accuracy (ADS-B navigation integrity). Map layer, last 7 days, hexagons where 10% or more of at least 3 aircraft
-      did. Nothing where no aircraft fly, such as the open Barents Sea</td><td>Daily</td><td>Credit gpsjam.org</td></tr>
-  <tr><td>Reference layers</td><td>Subsea cables (TeleGeography), pipelines (EMODnet), territorial waters and zones
-      (Kartverket), airports and heliports (OurAirports)</td><td>Static</td><td>As published</td></tr>
+  <tr><th>Source</th><th>Used for</th><th>Licence</th></tr>
+  <tr><td>BarentsWatch AIS</td><td>Positions and tracks (Norwegian Coastal Administration)</td><td>NLOD</td></tr>
+  <tr><td>Kystdatahuset</td><td>AIS for whole areas, and the look back over 2026</td><td>NLOD</td></tr>
+  <tr><td>Danish Maritime Authority</td><td>AIS cross-check south of 60&deg;N</td><td>As published</td></tr>
+  <tr><td>Copernicus Sentinel-1</td><td>Radar images</td><td>Copernicus licence</td></tr>
+  <tr><td>OpenSanctions</td><td>Sanctions and shadow-fleet lists</td><td>CC BY-NC 4.0</td></tr>
+  <tr><td>Global Fishing Watch</td><td>Earlier names, flags and owners of finding ships</td><td>Non-commercial</td></tr>
+  <tr><td>Open-Meteo</td><td>Waves and wind</td><td>CC BY 4.0</td></tr>
+  <tr><td>gpsjam.org</td><td>GPS interference reported by aircraft</td><td>Credit gpsjam.org</td></tr>
+  <tr><td>Map layers</td><td>Cables (TeleGeography), pipelines (EMODnet), zones (Kartverket), airports (OurAirports)</td><td>As published</td></tr>
 </table>
-<p class="note">Contains modified Copernicus Sentinel data 2026.</p>
-
-<h2>Checks</h2>
-
-<h3>AIS transmission gap, coastal</h3>
-<table>
-  <tr><td>Gap</td><td>More than 3 h without AIS, last heard by a coast or offshore station.</td></tr>
-  <tr><td>Where</td><td>Inside Norwegian territorial waters (12 nm) or within 8 nm of them, or within 13.5 nm of an
-      offshore platform. Outside these, Norwegian receivers do not reliably hear every ship.</td></tr>
-  <tr><td>Coverage proof</td><td>At least 2 other ships each heard 10 or more times by Norwegian stations within
-      3.6 nm of the ship's projected position, 30 to 90 min after the gap began.</td></tr>
-  <tr><td>Danish cross-check</td><td>South of 60°N, the gap is checked against Danish AIS once published. If Danish
-      stations heard the ship within 6 h of the gap's start, the case is cleared.</td></tr>
-</table>
-
-<h3>AIS transmission gap, offshore</h3>
-<table>
-  <tr><td>Ships</td><td>Cargo ships and tankers only (AIS types 70-89); fishing vessels' offshore AIS is too unreliable.</td></tr>
-  <tr><td>Track</td><td>At least 8 positions in the 12 h before the gap, no implied speed above 30 kn.</td></tr>
-  <tr><td>Gap</td><td>More than 12 h inside Norway's exclusive economic zone or the Svalbard zone.</td></tr>
-  <tr><td>Coverage proof</td><td>At least 2 other ships each heard 3 or more times within 27 nm of the projected position,
-      1 to 7 h after the gap began.</td></tr>
-</table>
-
-<h3>Satellite search during a gap</h3>
-<p>Sentinel-1 images taken up to 48 h into a gap are searched along the projected route, where the search radius stays
-within 16 nm. Ships transmitting AIS at the image time are excluded (match within 0.8 nm). A remaining object of 60 m
-or more near the projected position is reported as a ship without AIS.</p>
-
-<h3>Position check</h3>
-<p>Each time a Sentinel-1 image covers a cargo ship or tanker of 100 m or more in Norwegian waters, at least 2.7 nm
-from land, its AIS position at the image time is compared with the image. A ship within 0.8 nm confirms the position.
-Checked first: ships whose AIS position made an impossible jump (more than 5.4 nm between two fixes that would take
-more than 30 kn), ships lying still outside 12 nm, and sanctioned ships. A case opens after two images in a row without
-the ship for a sanctioned ship and three for any other; every later image of that position is added to it.</p>
-<p class="note">Up to 7 December 2026: in 106 checks of other ships, radar found the ship every time. In seven days of AIS
-from 224 cargo ships and tankers of 100 m or more (694,000 fixes) there was no impossible jump. AST-2026-005 made one on
-28 November.</p>
-<p class="note">Looking back over 2026 (Kystdatahuset, Norwegian coastal AIS, January to November, no data 29 October to
-14 November): 1,878 identifiers (MMSI) of sanctioned and shadow-fleet ships, 19 to 89 of them in Norwegian coverage each
-month, about 3.5 million positions. Two impossible jumps: 11 km in 7 minutes north of Varanger on 25 October, and 1,310 km in
-14 minutes from the mouth of the Kola Bay to a point inland in Russia on 30 November, the pattern of GPS spoofing near
-Murmansk. None like AST-2026-005. A ship that changed its MMSI is missed. The computed-track check cannot be run on this
-archive: it rebuilds positions from tracks, which removes the GPS jitter the check measures.</p>
-<table>
-  <tr><td>AIS position at the image time</td><td>Between two fixes no more than 20 min before and after the image; or,
-      for a ship that moved less than 0.5 nm between fixes up to 60 min either side, between those; or one fix within
-      5 min from a ship doing 5 kn or less.</td></tr>
-  <tr><td>Control ships</td><td>For every image without the ship: the three nearest other ships of 60 m or more on AIS in
-      the same image, up to 81 nm away and at least 2.7 nm from land, each looked at in that image. Shows whether radar
-      was seeing ships in it.</td></tr>
-  <tr><td>Sea state</td><td>Wave height and wind at the spot and hour, from the Open-Meteo marine and weather models
-      (grid of about 5 to 10 km). Radar sees ships less well in rough sea.</td></tr>
-  <tr><td>Who hears it</td><td>Each AIS message records the network that received it: Norwegian land stations, which hear
-      ships about 40 to 70 nm away, or satellites. If land stations stop receiving the ship for more than a day while
-      they receive other ships near the positions it broadcasts (at least 100 positions from 3 ships), the transmitter
-      is not where its messages say. GPS jamming does not explain this: it corrupts the position a ship reports, not how
-      far its signal reaches.</td></tr>
-  <tr><td>Computed track</td><td>GPS positions jitter by metres. Measured as the median distance of each position from
-      the line through its two neighbours, ship moving at 0.3 kn or more. Tested 5 to 8 December 2026 on 75 ships from
-      the live feed: ordinary ships 2.6 m or more, AIS buoys on fishing nets 0.7 to 1.1 m. Below 0.5 m over 50 or more
-      positions the track is taken as computed, not measured.</td></tr>
-  <tr><td>Ends</td><td>When radar shows a ship at its AIS position again, when the ship has not been on AIS in Norwegian
-      coverage for 3 days, or after 10 days without an image of its AIS position. A ship not on AIS beside another ship:
-      when it is not there in 3 images in a row.</td></tr>
-</table>
-<table>
-  <tr><td>Ship detection</td><td>VH polarisation, 40 m pixels. A pixel is ship-like if it is at least 10 dB brighter
-      than the mean sea background within 1,000 m (background floor -30 dB); objects of 30 to 1,000 m on water, at
-      least 1,000 m from image edges, are kept.</td></tr>
-</table>
-
-<h3>Corrupt AIS</h3>
-<p>Some ships send, or satellites receive, broken messages: courses over 360 degrees, speeds a ship cannot make, positions
-that jump hundreds of kilometres in minutes. Such positions are dropped from the tracks on the map (a course over 360
-degrees, a reported speed over 60 kn, or a position that would need more than 60 kn to reach the next one). A ship with a
-quarter of its positions dropped, or none left, is listed with a note and not drawn on the map, and does not open log
-entries. 8 December 2026: several Chinese fishing vessels heard only by satellite, one 'at' 84 degrees north.</p>
-
-<h3>Ships not on AIS</h3>
-<p>In five areas (the Bear Island fishing ground, the Varanger approaches, the North Cape approaches, Andøya and Vesterålen offshore, and the Svalbard cable corridor; the last three since 8 December 2026) every Sentinel-1 pass is scanned for
-ship-sized objects, and the ships on AIS at that minute and fixed objects are taken away. When an object without AIS
-lies near a ship that is on AIS, every pass along that ship's track is examined at 10 m in both radar channels. An
-object 0.6 to 2.7 nm from the AIS ship that shows in both channels, with no other AIS ship at that spot, is counted;
-two such passes open a case if the object is at most 400 m long, lies outside 12 nm and outside the coastal baseline
-(fjords and sounds), and is never at the same spot twice: fish farms, skerries and platforms come back to their spot.
-Radar does not show whose ship it is.</p>
-<p class="note">8 December 2026: two cases opened near Harstad on fish farms or skerries in a fjord, because waters inside
-the baseline were treated as open sea. Both were set aside the same day and these rules added.</p>
-
-<h3>Subsea infrastructure</h3>
-<table>
-  <tr><td>Loitering</td><td>Below 4 kn for 30 min or more within 0.5 nm of a cable or pipeline, at least 1.6 nm from land.</td></tr>
-  <tr><td>Slowdown</td><td>In transit (7 kn or more), speed falls below 40% of the previous 30-min median within 1.1 nm
-      of a line and stays there for 10 min or more.</td></tr>
-  <tr><td>Repeated crossing</td><td>The same line crossed 3 or more times within 24 h at a median speed of 6 kn or less,
-      crossings at least 1 h apart.</td></tr>
-  <tr><td>Context</td><td>Speed before and after, and where the ship stopped within 24 h. Episodes of one ship within
-      6 h are one case. Positions implying more than 30 kn are dropped as glitches.</td></tr>
-</table>
-
-<h3>Identity</h3>
-<table>
-  <tr><td>IMO number</td><td>Fails the IMO check digit (digits 1-6 weighted 7 to 2; the last digit of the sum is digit 7).</td></tr>
-  <tr><td>Position jumps</td><td>A sanctioned ship's MMSI reported more than 27 nm apart within 10 min, twice or more
-      in 48 h.</td></tr>
-  <tr><td>Record</td><td>Names and flags on the sanctions record are shown next to the broadcast name and flag. Flag
-      registries reported as fraudulent are marked.</td></tr>
-</table>
-
-<h2>Known limits</h2>
-<ul>
-  <li>Norwegian receivers do not hear everything. Near the edge of their range a ship that sails away looks like a ship
-      that switched AIS off; the coverage rules above exist for this reason.</li>
-  <li>Sentinel-1 does not cover every place every day, and radar can miss small ships and ships in heavy sea. A
-      missing echo is weaker evidence than a present one.</li>
-  <li>AIS can be spoofed. Positions are treated as claims to test, not facts.</li>
-  <li>Sanctions lists differ between jurisdictions and change. A ship is listed here if any source on OpenSanctions lists it.</li>
-  <li>Ships without AIS are searched for in five areas, not in all Norwegian waters.
-      Radar does not show whose ship it is.</li>
-</ul>
 
 <h2 id="data">Data</h2>
-<p>Ships on AIS in the area now, and every finding and log entry, rebuilt with every AIS run:
-<a href="ships.csv">ships.csv</a> · <a href="ships.geojson">ships.geojson</a> · <a href="cases.csv">cases.csv</a> ·
-<a href="cases.geojson">cases.geojson</a>. Radar pictures:
-<a href="https://github.com/henrfo/ArcticShadowTracker/tree/radar-images">radar-images</a>. Each finding has its own page
-(for example <a href="finding/AST-2026-005.html">AST-2026-005</a>), and all findings are in a feed:
-<a href="feed.xml">feed.xml</a> (Atom). Each radar image names its Sentinel-1 scene and links to the same pass in
-Copernicus Browser (free; choose "Use anonymously").</p>
-<p class="note">AIS-derived fields: NLOD (BarentsWatch, Norwegian Coastal Administration). Sanctions fields: CC BY-NC 4.0
-(OpenSanctions), non-commercial use only. Satellite: contains modified Copernicus Sentinel data 2026.</p>
+<p><a href="ships.csv">ships.csv</a> · <a href="ships.geojson">ships.geojson</a> · <a href="cases.csv">cases.csv</a> ·
+<a href="cases.geojson">cases.geojson</a> · <a href="feed.xml">feed.xml</a> ·
+<a href="https://github.com/henrfo/ArcticShadowTracker/tree/radar-images">radar pictures</a>. Non-commercial use (the
+sanctions fields). Contains modified Copernicus Sentinel data 2026.</p>
 
 <h2>Corrections</h2>
-<p>A finding that turns out wrong is set aside, not deleted: it stays in the log with the reason. The owner does this by
-replying to GitHub's email about the finding with "not a finding: " and a one-line reason (or by closing its issue with
-the label "not a finding"); only the owner's account counts, and the page follows within 15 minutes. Findings are posted on Bluesky only after they have stood for 24 hours; a post about a finding set aside later
-gets a reply saying so.</p>
+<p>A finding that turns out wrong is set aside, not deleted, and stays in the log with the reason.</p>
 <table>
-  <tr><th>Case</th><th>What happened</th><th>Outcome</th></tr>
-  <tr><td>AST-2026-003 ATLANT</td><td>Flagged as an AIS gap in the Skagerrak, at the edge of Norwegian coverage.</td>
-      <td>Cleared: Danish AIS received 1,679 reports in the hour after the gap began. Led to the coverage rule and
-      the Danish cross-check.</td></tr>
-  <tr><td>AST-2026-004 LISTIGA</td><td>Flagged as an AIS gap 19 nm outside Norwegian territorial waters.</td>
-      <td>Set aside: it would not qualify under the coverage rule.</td></tr>
-  <tr><td>AST-2026-006 LURONGYUANYU638, AST-2026-008 RONG HENG 539</td><td>Identity entries for Chinese fishing vessels
-      heard only by satellite.</td><td>Set aside 8 December 2026: built on corrupt AIS (courses over 360 degrees, one
-      'at' 84 degrees north). Led to the corrupt-AIS rule.</td></tr>
-  <tr><td>AST-2026-009, AST-2026-010</td><td>Ships not on AIS beside two boats near Harstad.</td><td>Set aside the day
-      they opened: fish farms or skerries in a fjord (820 to 7,110 m long). Led to the rules on fjords, size and fixed
-      spots.</td></tr>
+  <tr><th>Case</th><th>What was wrong</th></tr>
+  <tr><td>AST-2026-003</td><td>AIS gap at the edge of Norwegian coverage; Danish AIS heard the ship. Cleared.</td></tr>
+  <tr><td>AST-2026-004</td><td>AIS gap outside reliable coverage. Set aside.</td></tr>
+  <tr><td>AST-2026-006, -008</td><td>Built on corrupt AIS (a fishing vessel 'at' 84&deg;N). Set aside.</td></tr>
+  <tr><td>AST-2026-009, -010</td><td>Fish farms or skerries in a fjord, not ships. Set aside.</td></tr>
 </table>
 </main>
 <footer>Arctic Shadow Tracker · <a href="https://github.com/henrfo/ArcticShadowTracker">Source</a> ·
+  <a href="https://bsky.app/profile/arcticshadowtrack.bsky.social">Bluesky</a> ·
   <a href="https://github.com/henrfo/ArcticShadowTracker/issues/new">Contact</a></footer>
 </body>
 </html>
