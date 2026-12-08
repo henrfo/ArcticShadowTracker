@@ -106,7 +106,8 @@
   #replay button, #replay select { white-space:nowrap; background:none; border:1px solid var(--line); color:var(--fg); border-radius:4px; padding:3px 10px; font:inherit; cursor:pointer; }
   #replay select option { background:var(--panel); }
   #replay input { width:min(380px, 34vw); accent-color:#c9ccd1; } #replay .rt { min-width:150px; white-space:nowrap; font-variant-numeric:tabular-nums; }
-  #map.replaying .leaflet-marker-icon.ship, #map.replaying .fring, #map.replaying .stag { display:none; } #map.replaying .trk { opacity:1; stroke-opacity:.42; }   /* replay: the whole week at one strength */
+  #map.replaying .leaflet-marker-icon.ship, #map.replaying .fring, #map.replaying .stag { display:none; } #map.replaying .trk { display:none; }   /* replay: each ship draws its track as it goes (.rtrail) */
+  #map.notracks .rtrail { display:none; }
   #map.replaying .leaflet-control-layers { display:none; }    /* the radar picture takes that corner */
   .rdot { filter:drop-shadow(0 0 2px #000); }
   #rinset { position:absolute; top:66px; right:12px; z-index:1000; width:230px; display:none; flex-direction:column; gap:8px; }
@@ -874,6 +875,17 @@ const replay = (() => {
   let ships = [], events = [], t0 = 0, t1 = 0, now = 0, playing = false, last = 0, holdUntil = 0, shown = '';
   const PAUSE_MS = 1800;                                      // playback stops this long on each radar image
   const GAP = 6 * 3600e3, HOLD = 9 * 3600e3;                 // no line across gaps over 6 h; radar images stay on screen 9 h
+  function trailTo(pts, t) {                                 // the track up to t, as segments; no line across silences over GAP
+    const segs = []; let cur = [];
+    for (let i = 0; i < pts.length && pts[i][0] <= t; i++) {
+      if (i && pts[i][0] - pts[i - 1][0] > GAP) { if (cur.length > 1) segs.push(cur); cur = []; }
+      cur.push([pts[i][1], pts[i][2]]);
+    }
+    const p = where(pts, t);
+    if (p && cur.length) cur.push(p);
+    if (cur.length > 1) segs.push(cur);
+    return segs;
+  }
   function where(pts, t) {
     if (!pts.length || t < pts[0][0] || t > pts.at(-1)[0] + 1800e3) return null;
     let lo = 0, hi = pts.length - 1;
@@ -893,7 +905,8 @@ const replay = (() => {
       const g = groupOf(s), dot = L.circleMarker([0, 0], { radius: 4, color: '#111', weight: 1, fillColor: g === 'sanctioned' ? '#0e0f11' : css(g), fillOpacity: 1, className: 'rdot', ...(g === 'sanctioned' ? { color: css(g), weight: 2 } : {}) })
         .bindTooltip(`${named(s)} · ${LABEL[s.watch] || ''}`, { direction: 'top', offset: [0, -6] });
       const label = LINKED.has(String(s.mmsi)) ? tag([0, 0], named(s), css(g)) : null;
-      return { s, g, pts, dot, label, on: false };
+      const trail = L.polyline([], { color: css(g), weight: 1.6, opacity: .7, interactive: false, className: 'rtrail' }).addTo(layer);
+      return { s, g, pts, dot, label, trail, on: false };
     });
     events = [];
     CASES.filter(isFinding).forEach(c => {
@@ -915,6 +928,7 @@ const replay = (() => {
     label.textContent = utc(new Date(now).toISOString());
     slider.value = Math.round((now - t0) / (t1 - t0) * 1000);
     ships.forEach(x => {
+      x.trail.setLatLngs(HIDDEN.has(x.g) ? [] : trailTo(x.pts, now));
       const p = HIDDEN.has(x.g) ? null : where(x.pts, now);
       if (p) { x.dot.setLatLng(p); x.label?.setLatLng(p); if (!x.on) { x.dot.addTo(layer); x.label?.addTo(layer); x.on = true; } }
       else if (x.on) { layer.removeLayer(x.dot); if (x.label) layer.removeLayer(x.label); x.on = false; }
