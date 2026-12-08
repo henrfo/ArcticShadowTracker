@@ -103,10 +103,11 @@
   #replay { position:absolute; left:50%; bottom:46px; transform:translateX(-50%); z-index:1000; display:none; align-items:center; gap:12px;
             background:rgba(24,25,27,.95); border:1px solid var(--line); border-radius:6px; padding:8px 12px; font-size:13px; color:var(--fg); }
   #map.replaying #replay { display:flex; }
-  #replay button, #replay select { background:none; border:1px solid var(--line); color:var(--fg); border-radius:4px; padding:3px 10px; font:inherit; cursor:pointer; }
+  #replay button, #replay select { white-space:nowrap; background:none; border:1px solid var(--line); color:var(--fg); border-radius:4px; padding:3px 10px; font:inherit; cursor:pointer; }
   #replay select option { background:var(--panel); }
   #replay input { width:min(380px, 34vw); accent-color:#c9ccd1; } #replay .rt { min-width:150px; white-space:nowrap; font-variant-numeric:tabular-nums; }
-  #map.replaying .leaflet-marker-icon.ship, #map.replaying .fring, #map.replaying .stag { display:none; } #map.replaying .trk { opacity:.1; }
+  #map.replaying .leaflet-marker-icon.ship, #map.replaying .fring, #map.replaying .stag { display:none; } #map.replaying .trk { opacity:1; stroke-opacity:.42; }   /* replay: the whole week at one strength */
+  #map.replaying .leaflet-control-layers { display:none; }    /* the radar picture takes that corner */
   .rdot { filter:drop-shadow(0 0 2px #000); }
   #rinset { position:absolute; top:66px; right:12px; z-index:1000; width:230px; display:none; flex-direction:column; gap:8px; }
   #map.replaying #rinset { display:flex; }
