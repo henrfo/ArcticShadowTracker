@@ -14,8 +14,9 @@ and opens a case when the other ship is there on two passes or more. Nobody need
 
 For each pass over the AIS ship: a box BOX_KM across at 10 m, both radar channels. An object counts as another
 ship when it is NEAR_KM to FAR_KM from the AIS position, shows in both channels (VH and VV well above the sea) and
-no other ship on AIS is at that spot. The case opens with two such passes, if the object moved between them (a
-platform or moored structure stays put). Radar does not show whose ship it is.
+no other ship on AIS is at that spot. The case opens with two such passes, if the object is at most 400 m long,
+outside 12 nm and the baseline, and never at the same spot twice (a fish farm, skerry or platform comes back to its
+spot). Radar does not show whose ship it is.
 """
 
 import io
@@ -53,12 +54,18 @@ RECHECK_DAYS = 3             # a ship looked at is not looked at again for this 
 QUEUE_KEEP_DAYS = 14
 MONTH_UNITS = 8500           # stop when the month's satellite quota (data/units.json) reaches this
 FIXED_KM = 0.3               # the other object must move between passes: a platform or moored structure does not
+MAX_LENGTH_M = 400           # longer than the longest ships: a fish farm, a skerry or a quay
 
 
 def moves(seen: list) -> bool:
-    """True when the object without AIS was not at the same spot (within FIXED_KM) in every pass."""
+    """True when the object without AIS is a moving ship: never at the same spot (within FIXED_KM) in two passes,
+    and not inside the baseline or 12 nm. A fish farm, skerry or platform comes back to its spot; on 2026-12-08 two
+    cases near Harstad alternated between two such spots. The real case beside KV BARENTSHAV: closest two 5.6 km."""
+    from scan import inside_12nm
     pts = [(c['other']['lat'], c['other']['lon']) for c in seen if c.get('other')]
-    return any(vw.km(a[0], a[1], b[0], b[1]) > FIXED_KM for a in pts for b in pts)
+    if any(inside_12nm(a, b) for a, b in pts):
+        return False
+    return all(vw.km(a[0], a[1], b[0], b[1]) > FIXED_KM for i, a in enumerate(pts) for b in pts[i + 1:])
 
 
 def download(cop: str, bbox: list, time_iso: str) -> np.ndarray:
@@ -136,6 +143,7 @@ def look(cop: str, bw: str, mmsi: str, t: datetime, pts: list, stamp: str, scene
                 if p:
                     others.append(p)
         found = [o for o in found if all(vw.km(o['lat'], o['lon'], p[0], p[1]) > OTHER_AIS_KM for p in others)]
+    found = [o for o in found if o['length_m'] <= MAX_LENGTH_M]
     if found:
         o = max(found, key=lambda o: o['peak_vv'])
         check.update(result='beside', other={k: o[k] for k in ('lat', 'lon', 'km', 'bearing', 'length_m')})
@@ -241,7 +249,7 @@ def from_queue(cases: list, cop: str, bw: str, now: datetime) -> int:
         item.update(checked=vw.iso(now), result=f"another ship beside it on {len(seen)} of {len(checks)} passes")
         looked += 1
         if len(seen) >= 2 and not moves(seen):
-            print("  -> not opened: the object was at the same spot every time (a platform or moored structure)")
+            print("  -> not opened: the object came back to the same spot, or lay inside 12 nm (a fixed structure or a small boat)")
         elif len(seen) >= 2:
             case = open_case(cases, ship, checks)
             print(f"  -> case for a ship not on AIS beside {case['beside']['name']}")
@@ -261,7 +269,7 @@ def create(mmsi: str, since: datetime, write: bool) -> int:
     seen = [c for c in checks if c['result'] == 'beside']
     print(f"{ship['name']}: another ship beside it on {len(seen)} of {len(checks)} passes; {vw.SPENT[0]:.0f} satellite units")
     if write and len(seen) >= 2 and not moves(seen):
-        print("not opened: the object was at the same spot every time (a platform or moored structure)")
+        print("not opened: the object came back to the same spot, or lay inside 12 nm (a fixed structure or a small boat)")
     elif write and len(seen) >= 2:
         case = open_case(cases, ship, checks)
         case_store.save(cases)

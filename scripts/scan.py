@@ -117,9 +117,18 @@ class Coast:
         return not self.near.contains(Point(lon * self.k, lat))
 
 
+_INNER = []
+
+
 def inside_12nm(lat: float, lon: float) -> bool:
-    """Inside Norway's territorial waters: small boats (under 15 m are not in the open AIS), fish farms, skerries."""
-    return zones._data()[0].contains(Point(lon, lat))
+    """Inside Norway's territorial waters or the waters inside its baseline (fjords and sounds), where small boats
+    (under 15 m are not in the open AIS), fish farms and skerries are. The territorial-waters polygon has the
+    internal waters as holes; filled here. Tested 2026-12-08: fish farms near Harstad counted as open sea before."""
+    if not _INNER:
+        from shapely.geometry import Polygon
+        w = zones._data()[0]
+        _INNER.append(prep(unary_union([Polygon(q.exterior) for q in getattr(w, 'geoms', [w])])))
+    return _INNER[0].contains(Point(lon, lat))
 
 
 def passes(scenes: list, area) -> list:
