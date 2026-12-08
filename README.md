@@ -95,29 +95,10 @@ Because of the OpenSanctions fields, the combined data is for non-commercial use
 - **The page:** it shows the categories it follows, so a ship outside them (such as JASMINE 8) appears through its
   finding only.
 
-## Setup
+## Running it
 
-GitHub secrets:
-- `BARENTSWATCH_CLIENT_SECRET`
-- `SENTINEL_CLIENT_ID`, `SENTINEL_CLIENT_SECRET`
-- `ACTIONS_DEPLOY_KEY`
-- `FLY_API_TOKEN`
+Everything runs on GitHub Actions, started by a timer on Fly.io. Credentials (BarentsWatch, Copernicus, Global Fishing
+Watch, Bluesky) are kept as repository and Fly secrets, never in the code. Locally, the scripts read them from a
+git-ignored `config.yaml`.
 
-Fly secret: `GH_DISPATCH_TOKEN`, a fine-grained token for this repository with Actions read and write.
-
-Locally, `config.yaml` (git-ignored):
-
-```yaml
-barentswatch: {client_id: "you@example.com:ClientName", client_secret: "..."}
-copernicus: {username: "...", password: "..."}
-```
-
-Useful by hand:
-- `python scripts/verify_watched.py --ship <MMSI> --since <date> [--write]`: any ship, every image since a date.
-- `python scripts/beside.py --ship <MMSI> --since <date> [--write]`: a ship not on AIS next to this one.
-- `python scripts/scan.py --bbox ... --start ... --end ... --out DIR`: the sea scan for any box.
-
-The page is one file, `web/index.html`, with `web/methodology.html` beside it. Both are served by GitHub Pages and
-the same Flask app on Fly.io.
-
-Made by . Contact: [GitHub issues](https://github.com/henrfo/ArcticShadowTracker/issues/new).
+Contact: [GitHub issues](https://github.com/henrfo/ArcticShadowTracker/issues/new).

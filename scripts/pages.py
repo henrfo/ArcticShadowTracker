@@ -377,7 +377,7 @@ def page(c: dict, has_preview: bool) -> str:
 Copernicus Sentinel data 2026. Sea state: Open-Meteo, CC BY 4.0. How each check works: <a href="../methodology.html">Method</a>.
 Data for every finding: <a href="../cases.csv">cases.csv</a> · <a href="../cases.geojson">cases.geojson</a>.</div>
 </main>
-<footer>Arctic Shadow Tracker ·  · <a href="https://github.com/henrfo/ArcticShadowTracker">Source</a> ·
+<footer>Arctic Shadow Tracker · <a href="https://github.com/henrfo/ArcticShadowTracker">Source</a> ·
   <a href="https://github.com/henrfo/ArcticShadowTracker/issues/new">Contact</a> · <a href="../feed.xml">Feed</a></footer>
 </body>
 </html>

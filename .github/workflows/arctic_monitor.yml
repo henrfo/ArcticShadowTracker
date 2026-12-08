@@ -65,7 +65,6 @@ jobs:
           cp web/index.html web/layers.json web/favicon.svg web/og.png site/ && cp -r web/fonts site/
           cp data/watch.json data/cases.json data/seen.json site/
           cp data/verified.json site/ 2>/dev/null || echo "no satellite checks yet"
-          cp data/digest.json site/ 2>/dev/null || echo "no weekly reports yet"
           cp data/status.json site/ 2>/dev/null || echo "no data status yet"
           cp data/others.json site/ 2>/dev/null || echo "no other ships"
           cp data/jamming.json site/ 2>/dev/null || echo "no GPS interference data"

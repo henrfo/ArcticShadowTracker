@@ -144,6 +144,9 @@
   .leaflet-control-layers, .leaflet-touch .leaflet-control-layers { background:var(--panel); color:var(--fg); border:1px solid var(--line);
                                                                     box-shadow:none; border-radius:6px; }
   .leaflet-control-layers-toggle { filter:invert(1) brightness(.8); }
+  .leaflet-control-layers-expanded { background:rgba(24,25,27,.72); backdrop-filter:blur(3px); -webkit-backdrop-filter:blur(3px); }
+  .lc-hide { display:block; margin:0 0 4px auto; padding:2px 6px; font:inherit; font-size:12px; color:var(--muted);
+             background:none; border:0; cursor:pointer; } .lc-hide:hover { color:var(--fg); }
   .leaflet-control-layers input { accent-color:#6b6f74; }
   .leaflet-control-layers-separator { border-top-color:var(--line); }
   .leaflet-container .leaflet-control-attribution { background:rgba(18,19,20,.75); color:var(--muted); }
@@ -203,7 +206,7 @@
      Maritime Authority; satellite images from Copernicus Sentinel-1; sanctions from
      <a href="https://www.opensanctions.org/">OpenSanctions</a> (CC BY-NC 4.0).</p>
   <p><a href="methodology.html">Method</a> · <a href="https://github.com/henrfo/ArcticShadowTracker">Source</a> ·
-     <a href="https://github.com/henrfo/ArcticShadowTracker/issues/new">Contact</a><br>Made by .</p>
+     <a href="https://github.com/henrfo/ArcticShadowTracker/issues/new">Contact</a></p>
 </dialog>
 
 <script>
@@ -996,7 +999,16 @@ function drawLayers(d) {
     'Heliports (incl. offshore)': L.layerGroup(d.airports.filter(a => a.type === 'heliport').map(point('#a8abaf', 2.5))),
   };
   Object.entries(overlays).forEach(([k, l]) => { if (!/Airports|Heliports/.test(k)) l.addTo(map); });
-  LAYERS_CONTROL = L.control.layers(null, overlays, { collapsed: true, position: 'topright' }).addTo(map);
+  LAYERS_CONTROL = L.control.layers(null, overlays, { collapsed: false, position: 'topright' }).addTo(map);
+  const box = LAYERS_CONTROL.getContainer(), hide = el('button', 'lc-hide', 'Hide');      // open at first; Hide folds it to the icon
+  hide.title = 'Fold the layer list into an icon';
+  box.querySelector('.leaflet-control-layers-list').prepend(hide);
+  L.DomEvent.disableClickPropagation(box);
+  const fold = on => { LAYERS_CONTROL.options.collapsed = on; on ? LAYERS_CONTROL.collapse() : LAYERS_CONTROL.expand(); };  // Leaflet reopens it on every added layer unless told
+  hide.onclick = e => { L.DomEvent.stop(e); fold(true); localStorage.setItem('layersFolded', '1'); };
+  box.querySelector('.leaflet-control-layers-toggle').addEventListener('click', e => {
+    e.preventDefault(); fold(false); localStorage.removeItem('layersFolded'); });
+  if (localStorage.getItem('layersFolded') === '1' || matchMedia('(max-width: 760px)').matches) fold(true);   // phones: folded
 }
 
 // side panel: drag to resize, button to hide (remembered)
