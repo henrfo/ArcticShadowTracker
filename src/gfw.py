@@ -77,15 +77,15 @@ def _polygon(bbox: list) -> dict:
 
 
 def presence(tok: str, bbox: list, start: str, end: str) -> list:
-    """Ships broadcasting AIS inside bbox, per day and per cell of about 1 km (Global Fishing Watch AIS presence,
+    """Ships broadcasting AIS inside bbox, per day (Global Fishing Watch AIS presence, one position per ship per hour,
     available up to about 96 hours ago). Rows as the API gives them: vessel id, mmsi, shipName, flag, vessel type,
-    date, hours, lat, lon. end is exclusive (YYYY-MM-DD)."""
+    date, hours. end is exclusive (YYYY-MM-DD)."""
     fc = {'type': 'FeatureCollection', 'features': [{'type': 'Feature', 'properties': {}, 'geometry': _polygon(bbox)}]}
     resp = requests.post(f'{API}/4wings/report', timeout=180,
                          headers={'Authorization': f'Bearer {tok}', 'Content-Type': 'application/json'},
                          params={'datasets[0]': 'public-global-presence:latest', 'date-range': f'{start},{end}',
-                                 'group-by': 'VESSEL_ID', 'temporal-resolution': 'DAILY', 'spatial-resolution': 'HIGH',
-                                 'spatial-aggregation': 'false', 'format': 'JSON'},
+                                 'group-by': 'VESSEL_ID', 'temporal-resolution': 'DAILY',
+                                 'spatial-aggregation': 'true', 'format': 'JSON'},      # per ship only for the whole area
                          json={'geojson': fc})
     if resp.status_code == 422 or resp.status_code == 400:      # the docs show the geojson both as object and as string
         resp = requests.post(resp.request.url, timeout=180, data=None,
