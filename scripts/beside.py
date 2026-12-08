@@ -14,7 +14,8 @@ and opens a case when the other ship is there on two passes or more. Nobody need
 
 For each pass over the AIS ship: a box BOX_KM across at 10 m, both radar channels. An object counts as another
 ship when it is NEAR_KM to FAR_KM from the AIS position, shows in both channels (VH and VV well above the sea) and
-no other ship on AIS is at that spot. The case opens with two such passes. Radar does not show whose ship it is.
+no other ship on AIS is at that spot. The case opens with two such passes, if the object moved between them (a
+platform or moored structure stays put). Radar does not show whose ship it is.
 """
 
 import io
@@ -51,6 +52,13 @@ QUEUE_PASSES = 8             # at most this many passes per queued ship (about 3
 RECHECK_DAYS = 3             # a ship looked at is not looked at again for this long, even if queued again
 QUEUE_KEEP_DAYS = 14
 MONTH_UNITS = 8500           # stop when the month's satellite quota (data/units.json) reaches this
+FIXED_KM = 0.3               # the other object must move between passes: a platform or moored structure does not
+
+
+def moves(seen: list) -> bool:
+    """True when the object without AIS was not at the same spot (within FIXED_KM) in every pass."""
+    pts = [(c['other']['lat'], c['other']['lon']) for c in seen if c.get('other')]
+    return any(vw.km(a[0], a[1], b[0], b[1]) > FIXED_KM for a in pts for b in pts)
 
 
 def download(cop: str, bbox: list, time_iso: str) -> np.ndarray:
@@ -232,7 +240,9 @@ def from_queue(cases: list, cop: str, bw: str, now: datetime) -> int:
         seen = [c for c in checks if c['result'] == 'beside']
         item.update(checked=vw.iso(now), result=f"another ship beside it on {len(seen)} of {len(checks)} passes")
         looked += 1
-        if len(seen) >= 2:
+        if len(seen) >= 2 and not moves(seen):
+            print("  -> not opened: the object was at the same spot every time (a platform or moored structure)")
+        elif len(seen) >= 2:
             case = open_case(cases, ship, checks)
             print(f"  -> case for a ship not on AIS beside {case['beside']['name']}")
     keep = vw.iso(now - timedelta(days=QUEUE_KEEP_DAYS))
@@ -250,7 +260,9 @@ def create(mmsi: str, since: datetime, write: bool) -> int:
                     key=lambda c: c['time'])
     seen = [c for c in checks if c['result'] == 'beside']
     print(f"{ship['name']}: another ship beside it on {len(seen)} of {len(checks)} passes; {vw.SPENT[0]:.0f} satellite units")
-    if write and len(seen) >= 2:
+    if write and len(seen) >= 2 and not moves(seen):
+        print("not opened: the object was at the same spot every time (a platform or moored structure)")
+    elif write and len(seen) >= 2:
         case = open_case(cases, ship, checks)
         case_store.save(cases)
         print(f"case {case.get('ref')} saved")

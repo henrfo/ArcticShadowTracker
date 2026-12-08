@@ -40,7 +40,7 @@ schedule runs them hours late.
 | AIS (`arctic_monitor.yml`) | 15 min | `scripts/suspicious_activity_detection/detect_anomalies.py` | Ships on AIS in Norwegian waters by category; AIS gaps inside reliable coverage; behaviour over subsea infrastructure; identity checks |
 | | | `scripts/export.py`, `scripts/pages.py` | Builds the site: downloads, one page per finding with its link-preview image, `feed.xml` |
 | Radar (`satellite_monitor.yml`) | 3 h | `scripts/verify_watched.py` | Every cargo ship and tanker of 100 m or more in Norwegian zones, compared with each new Sentinel-1 image of its AIS position. Each image without the ship also checks the nearest other ships in the same image (controls) and records the sea state |
-| | | `scripts/scan.py --job` | Sea scan of two areas, Bear Island ground and Varanger approaches: every ship-sized object radar sees, minus ships on AIS and fixed objects |
+| | | `scripts/scan.py --job` | Sea scan of five areas (Bear Island ground, Varanger approaches, North Cape approaches, Andøya and Vesterålen offshore, the Svalbard cable corridor): every ship-sized object radar sees, minus ships on AIS and fixed objects |
 | | | `scripts/beside.py --follow` | Ships on AIS with an object without AIS close by: looks back along their track and opens a case when it is there twice |
 | | | `scripts/investigate.py`, `scripts/crosscheck_dk.py` | Radar images during AIS gaps; Danish AIS cross-check for gaps south of 60°N |
 | | | `scripts/notify.py` | One GitHub issue per finding; comments on new images; closes it when the finding ends |
@@ -83,7 +83,7 @@ Because of the OpenSanctions fields, the combined data is for non-commercial use
 - **Radar:** Sentinel-1 does not image every place every day. It misses small ships, and detection gets weaker in rough
   sea, so each image carries its sea state and control ships.
 - **AIS:** Norwegian receivers do not hear everything near the edge of their range; the coverage rules exist for this.
-- **Sea scan:** it covers two areas only.
+- **Sea scan:** it covers five areas, not all Norwegian waters.
 - **The page:** it shows the categories it follows, so a ship outside them (such as JASMINE 8) appears through its
   finding only.
 

@@ -20,7 +20,7 @@ As a job (the radar workflow runs it every 3 hours):
 
     python scripts/scan.py --job
 
-scans every new pass over AREAS at 80 m and adds it to data/detections/<month>.json: each object with its
+scans every new pass over AREAS (five since 2026-12-08) at 80 m and adds it to data/detections/<month>.json: each object with its
 position, size, the AIS ship it matched if any, whether it is a fixed object (same spot in three passes) and
 whether an object without AIS was seen again in another pass within 24 h. Tested 2026-12-07: 80 m pixels find the
 same 62 known ships of 60 m or more as 40 m, for a quarter of the quota (about 30 units a day for both areas).
@@ -47,7 +47,10 @@ sys.path.insert(0, str(BASE))
 from src import barentswatch, copernicus, kystdatahuset, radar, zones  # noqa: E402
 
 AREAS = {'bear_island': [14.5, 73.4, 18.5, 74.5],        # fishing ground; north of 74.5 the satellite uses another mode
-         'varanger': [26.0, 70.6, 31.8, 73.3]}           # the approaches to the Varanger fjord and the Kola coast
+         'varanger': [26.0, 70.6, 31.8, 73.3],           # the approaches to the Varanger fjord and the Kola coast
+         'north_cape': [20.5, 70.9, 26.0, 72.2],         # added 2026-12-08: the tanker route west from Murmansk
+         'andoya': [11.5, 68.6, 17.0, 70.0],             # added 2026-12-08: Andøya and Vesterålen offshore, the Svalbard cable landing
+         'svalbard_cable': [13.5, 70.0, 18.5, 73.4]}     # added 2026-12-08: the Svalbard cable between Andøya and Bear Island
 JOB_RES_M = 80
 JOB_LOOKBACK_H = 48
 JOB_MIN_COVER = 0.15          # most passes image part of an area; the area actually imaged is stored per pass
@@ -403,6 +406,7 @@ def job(store_dir: Path) -> int:
     path = store_dir / 'detections' / f'{month}.json'
     path.parent.mkdir(parents=True, exist_ok=True)
     store = json.loads(path.read_text()) if path.exists() else {'res_m': JOB_RES_M, 'areas': AREAS, 'passes': []}
+    store['areas'] = AREAS
     RES_M = JOB_RES_M
     cop, bw = copernicus.get_token(), barentswatch.get_token()
     tmp = Path(tempfile.mkdtemp())
