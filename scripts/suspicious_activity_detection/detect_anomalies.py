@@ -68,6 +68,8 @@ NEARBY_MIN_SHIPS = 2
 OFFSHORE_GAP_HOURS = 12
 MERCHANT_TYPES = range(70, 90)          # cargo 70-79, tanker 80-89
 MAX_PLAUSIBLE_KN = 30
+IMPOSSIBLE_KN = 60            # page tracks: a position that needs more than this to reach the next one is dropped
+UNRELIABLE_SHARE = 0.25       # ... and a ship with this share of its positions dropped is marked unreliable
 OFFSHORE_BOX_DEG = 0.45                 # ~50 km each way
 OFFSHORE_WINDOW_H = (1, 7)              # hours after the last fix to look for other ships
 OFFSHORE_MIN_FIXES = 3
@@ -296,12 +298,31 @@ def previous_tracks() -> dict:
     return out
 
 
+def clean(fixes: list, older: list) -> tuple:
+    """([(epoch_min, lat, lon)] that can be true, number dropped). Dropped: courses over 360 degrees or reported speeds
+    over IMPOSSIBLE_KN (corrupt messages), then, from the newest position back, any position that would need more than
+    IMPOSSIBLE_KN to reach the next one kept. Seen 2026-12-08: a fishing vessel 'at' 84N and off Lofoten 24 min after
+    a position 800 km away, all from satellites, courses of 368 and 468 degrees."""
+    ok = [(parse_time(p['msgtime']).timestamp() // 60, p['latitude'], p['longitude']) for p in fixes
+          if p.get('latitude') is not None and (p.get('courseOverGround') or 0) <= 360
+          and (p.get('speedOverGround') or 0) <= IMPOSSIBLE_KN]
+    pts = sorted(ok + older, reverse=True)
+    keep = []
+    for t, lat, lon in pts:
+        if keep:
+            h = (keep[-1][0] - t) / 60
+            d = distance_km(lat, lon, keep[-1][1], keep[-1][2])
+            if d > 5 and (h <= 0 or d / 1.852 / h > IMPOSSIBLE_KN):
+                continue
+        keep.append((t, lat, lon))
+    return sorted(keep), len([p for p in fixes if p.get('latitude') is not None]) + len(older) - len(keep)
+
+
 def page_track(fixes: list, older: list, now: datetime) -> tuple:
-    """(track, history) for the page, oldest first, as [lat, lon, minutes_ago]: track is the last
+    """(track, history, dropped) for the page, oldest first, as [lat, lon, minutes_ago]: track is the last
     48 h (a point per 5 min for 2 h, then per 15 min), history 48 h to 7 days (a point per 2 h)."""
     now_min = now.timestamp() // 60
-    pts = sorted([(parse_time(p['msgtime']).timestamp() // 60, p['latitude'], p['longitude'])
-                  for p in fixes if p.get('latitude') is not None] + older)
+    pts, dropped = clean(fixes, older)
     keep, last = [], None
     for t, lat, lon in pts:
         step = next((st for limit, st in TRACK_STEPS_MIN if now_min - t <= limit), None)
@@ -309,7 +330,7 @@ def page_track(fixes: list, older: list, now: datetime) -> tuple:
             continue
         keep.append([round(lat, 4), round(lon, 4), int(now_min - t)])
         last = t
-    return [p for p in keep if p[2] <= WINDOW_HOURS * 60], [p for p in keep if p[2] > WINDOW_HOURS * 60]
+    return [p for p in keep if p[2] <= WINDOW_HOURS * 60], [p for p in keep if p[2] > WINDOW_HOURS * 60], dropped
 
 
 def write_watch(ships: list, tracks: list, anomalies: list, now: datetime, fetched=None, prev=None) -> None:
@@ -331,8 +352,15 @@ def write_watch(ships: list, tracks: list, anomalies: list, now: datetime, fetch
         ident = identity(ship['mmsi'], ship['name'], ship.get('imo'), SANCTIONED, sorted(track, key=lambda p: p['msgtime']))
         cut = (now - timedelta(hours=WINDOW_HOURS)).timestamp() // 60
         older = [p for p in (prev or {}).get(ship['mmsi'], []) if p[0] < cut]
-        line, history = page_track(fetched[i] if fetched else track, older, now)
-        out.append({**ship, 'track': line, 'history': history, 'dark': dark, 'identity': ident})
+        fixes = fetched[i] if fetched else track
+        line, history, dropped = page_track(fixes, older, now)
+        total = len(fixes) + len(older)
+        last = ship.get('last') or {}
+        bad_last = (last.get('course') or 0) > 360 or (last.get('speed') or 0) > IMPOSSIBLE_KN
+        quality = ({'dropped': dropped, 'of': total,
+                    'unreliable': bad_last or not (line or history) or (dropped >= 2 and dropped / total >= UNRELIABLE_SHARE)}
+                   if dropped or bad_last else None)
+        out.append({**ship, 'track': line, 'history': history, 'dark': dark, 'identity': ident, 'positions': quality})
     WATCH_OUT.write_text(json.dumps({'updated': iso(now), 'sources': {'ais': iso(now), **shadow_fleet_meta()},
                                      'ships': out}, separators=(',', ':')))
     seen = json.loads(SEEN.read_text()) if SEEN.exists() else {}

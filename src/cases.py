@@ -112,6 +112,8 @@ def update_from_identity(cases: list, ships: list, now: datetime) -> int:
     by_id = {c['id']: c for c in cases}
     changes = 0
     for s in ships:
+        if (s.get('positions') or {}).get('unreliable'):
+            continue                     # corrupt AIS (impossible courses, speeds, places): its IMO field is no evidence either
         i = s.get('identity') or {}
         reasons = []
         if i.get('imo_valid') is False:

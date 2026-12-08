@@ -115,6 +115,12 @@ the ship for a sanctioned ship and three for any other; every later image of tha
 <p class="note">Up to 7 December 2026: in 106 checks of other ships, radar found the ship every time. In seven days of AIS
 from 224 cargo ships and tankers of 100 m or more (694,000 fixes) there was no impossible jump. AST-2026-005 made one on
 28 November.</p>
+<p class="note">Looking back over 2026 (Kystdatahuset, Norwegian coastal AIS, January to November, no data 29 October to
+14 November): 1,878 identifiers (MMSI) of sanctioned and shadow-fleet ships, 19 to 89 of them in Norwegian coverage each
+month, about 3.5 million positions. Two impossible jumps: 11 km in 7 minutes north of Varanger on 25 October, and 1,310 km in
+14 minutes from the mouth of the Kola Bay to a point inland in Russia on 30 November, the pattern of GPS spoofing near
+Murmansk. None like AST-2026-005. A ship that changed its MMSI is missed. The computed-track check cannot be run on this
+archive: it rebuilds positions from tracks, which removes the GPS jitter the check measures.</p>
 <table>
   <tr><td>AIS position at the image time</td><td>Between two fixes no more than 20 min before and after the image; or,
       for a ship that moved less than 0.5 nm between fixes up to 60 min either side, between those; or one fix within
@@ -142,6 +148,13 @@ from 224 cargo ships and tankers of 100 m or more (694,000 fixes) there was no i
       than the mean sea background within 1,000 m (background floor -30 dB); objects of 30 to 1,000 m on water, at
       least 1,000 m from image edges, are kept.</td></tr>
 </table>
+
+<h3>Corrupt AIS</h3>
+<p>Some ships send, or satellites receive, broken messages: courses over 360 degrees, speeds a ship cannot make, positions
+that jump hundreds of kilometres in minutes. Such positions are dropped from the tracks on the map (a course over 360
+degrees, a reported speed over 60 kn, or a position that would need more than 60 kn to reach the next one). A ship with a
+quarter of its positions dropped, or none left, is listed with a note and not drawn on the map, and does not open log
+entries. 8 December 2026: several Chinese fishing vessels heard only by satellite, one 'at' 84 degrees north.</p>
 
 <h3>Ships not on AIS</h3>
 <p>In five areas (the Bear Island fishing ground, the Varanger approaches, the North Cape approaches, Andøya and Vesterålen offshore, and the Svalbard cable corridor; the last three since 8 December 2026) every Sentinel-1 pass is scanned for

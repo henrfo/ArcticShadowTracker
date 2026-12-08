@@ -652,7 +652,7 @@ function satelliteLine(v) {     // latest satellite check of this ship's AIS pos
 function shipRow(s, marker, v) {
   const r = el('div', 'row');
   const id = s.identity || {};
-  const unreliable = (s.last.speed || 0) > 30 || (id.position_jumps || 0) > 0;     // impossible speeds or jumps
+  const unreliable = (s.last.speed || 0) > 30 || (id.position_jumps || 0) > 0 || s.positions?.unreliable;     // impossible speeds or jumps
   const stale = Date.now() - new Date(s.last.time) > 2 * 3600e3;
   const head = el('div', 'head');
   const dot = el('span', 'dot'); paintDot(dot, groupOf(s));
@@ -661,7 +661,8 @@ function shipRow(s, marker, v) {
   r.appendChild(head);
   const warn = [];                                     // what needs attention stays visible
   if (id.false_flag) warn.push(`Flag registry (${id.false_flag}) reported as fraudulent`);
-  if (unreliable) warn.push('AIS data unreliable (impossible speeds or position jumps)');
+  if (unreliable) warn.push(s.positions?.unreliable ? `AIS data corrupt: ${s.positions.dropped} of ${s.positions.of} positions impossible (courses over 360°, speeds, jumps); not drawn on the map`
+                                     : 'AIS data unreliable (impossible speeds or position jumps)');
   if (warn.length) r.appendChild(el('div', 'line', warn.join(' · ')));
   const sat = satelliteLine(v);
   if (sat && sat[0] !== 'line ok') r.appendChild(el('div', sat[0], sat[1]));      // satellite image contradicts AIS
@@ -681,6 +682,7 @@ function shipRow(s, marker, v) {
   r.dataset.mmsi = s.mmsi;
   r.dataset.search = [s.name, s.mmsi, s.imo, ...(id.known_as || [])].join(' ').toUpperCase();
   r.onclick = () => { showGroup(groupOf(s)); history.replaceState(null, '', '#ship=' + s.mmsi); activate(r, () => {        // its whole track, with where it was 7 days (or first heard) ago
+    if (s.positions?.unreliable) return;                               // corrupt AIS: nothing to show on the map
     drawTrack(s, css(s.watch), evidence, true);
     const all = (s.history || []).concat(s.track || []), first = all[0];
     if (first && first[2] != null) tag([first[0], first[1]], utc(new Date(UPDATED - first[2] * 60e3)), css(s.watch)).addTo(evidence);
@@ -743,12 +745,13 @@ function render(watch, cases, verified, seen, status) {
     section.appendChild(el('h2', null, `${GROUP[g]} (${ships.length})`));
     ships.forEach(s => {
       const color = css(g);
-      drawTrack(s, color, layer);
+      if (!s.positions?.unreliable) drawTrack(s, color, layer);       // corrupt AIS: no line across impossible positions
       const m = L.marker([s.last.lat, s.last.lon], { icon: arrow(color, s.last.course, (s.last.speed || 0) >= 1, g === 'sanctioned', s.last.speed),
-                                                     zIndexOffset: (ORDER.length - rank) * 1000 }).addTo(layer);
+                                                     zIndexOffset: (ORDER.length - rank) * 1000 });
+      if (!s.positions?.unreliable) m.addTo(layer);                    // corrupt AIS: not drawn where it claims to be
       const tip = el('div'); tip.append(el('b', null, s.name), el('br'), el('span', null, `${LABEL[s.watch]} · ${typeName(s)} · ${s.country} flag`));
       m.bindTooltip(tip, { direction: 'top', offset: [0, -8] });
-      if (LINKED.has(String(s.mmsi))) tag([s.last.lat, s.last.lon], named(s), css(g), -8, 'stag').addTo(layer);     // named: tied to a finding
+      if (LINKED.has(String(s.mmsi)) && !s.positions?.unreliable) tag([s.last.lat, s.last.lon], named(s), css(g), -8, 'stag').addTo(layer);     // named: tied to a finding
       const row = shipRow(s, m, verified[s.mmsi]);
       m.on('click', e => { L.DomEvent.stopPropagation(e); row.click(); row.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); });
       section.appendChild(row);
@@ -861,7 +864,7 @@ const replay = (() => {
   }
   function build() {
     layer.clearLayers();
-    ships = SHIPS.map(s => {
+    ships = SHIPS.filter(s => !s.positions?.unreliable).map(s => {     // corrupt AIS stays out of the replay
       const pts = [...(s.history || []), ...(s.track || [])].map(p => [UPDATED - p[2] * 60e3, p[0], p[1]]);
       pts.push([new Date(s.last.time).getTime(), s.last.lat, s.last.lon]);
       pts.sort((a, b) => a[0] - b[0]);
@@ -974,6 +977,7 @@ function drawJamming(d) {          // GPS interference reported by aircraft (scr
     L.polygon(h.ring, { pane: 'infra', color: '#d0d2d6', weight: .6, opacity: .35, fillColor: '#d0d2d6', fillOpacity: .06 + .3 * share })
       .bindTooltip(`${h.bad} of ${n} aircraft reported poor GPS, ${d.days[0]} to ${d.days.at(-1)}`, { sticky: true }).addTo(layer);
   });
+  layer.addTo(map);                                                   // shown by default
   LAYERS_CONTROL.addOverlay(layer, 'GPS interference, last 7 days (aircraft)');
 }
 
