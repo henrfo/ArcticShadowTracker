@@ -82,3 +82,16 @@ jobs:
           keep_files: false
           user_name: 'github-actions[bot]'
           user_email: '41898282+github-actions[bot]@users.noreply.github.com'
+
+      - name: Post new findings to Bluesky (once each; a reply when one ends)
+        continue-on-error: true
+        env:
+          BLUESKY_HANDLE: ${{ secrets.BLUESKY_HANDLE }}
+          BLUESKY_APP_PASSWORD: ${{ secrets.BLUESKY_APP_PASSWORD }}
+        run: |
+          python scripts/post.py site
+          git add data/posted.json 2>/dev/null || true
+          if git diff --staged --quiet; then exit 0; fi
+          git commit -m "Posted findings $(date -u '+%Y-%m-%d %H:%M UTC')"
+          git pull --rebase --autostash origin main || { git rebase --abort; git pull --rebase --autostash -X theirs origin main; }
+          git push
