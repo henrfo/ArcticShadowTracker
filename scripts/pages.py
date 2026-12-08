@@ -116,7 +116,10 @@ def timeline(c: dict) -> list:
                       f"{len(items)} satellite images, to {utc(items[-1]['time'])}: {what}"))
         j = c.get('ais_jump')
         if j:
-            t.append((j['time'], f"AIS position {nm(j['km'])} from the one {j['minutes']} min earlier, which would take {j['knots']} kn"))
+            f = j.get('from') or {}
+            before = (f"; before it the ship was making {f['speed']:g} kn on course {round(f['course'])}°"
+                      if f.get('speed') is not None and f.get('course') is not None else '')
+            t.append((j['time'], f"AIS position {nm(j['km'])} from the one {j['minutes']} min earlier, which would take {j['knots']} kn{before}"))
     elif c.get('kind') == 'no_ais':
         prev = None
         for x in c['checks']:
@@ -164,6 +167,21 @@ def evidence(c: dict) -> str:
     if waves:
         out.append(f"Waves {min(waves)}–{max(waves)} m." if min(waves) != max(waves) else f"Waves {waves[0]} m.")
     return ' '.join(out)
+
+
+def own_ais(c: dict) -> list:
+    """What the ship's own AIS shows (scripts/ais_checks.py): who still hears it, and whether its track is computed."""
+    r, t, out = c.get('radio') or {}, c.get('track') or {}, []
+    if r.get('not_heard'):
+        o = r['others']
+        out.append(f"Norwegian land stations last received its signal {utc(r['last_land'])}. Since then its "
+                   f"{r['satellite_since']:,} positions have come only through satellites, while land stations received "
+                   f"{o['land']:,} positions from {o['ships']} other ships near the positions it broadcast.")
+    if t.get('generated'):
+        before = f" (before: {t['before_m']} m)" if t.get('before_m') else ''
+        out.append(f"Since {utc(t['from'])[:10]} its positions lie a median {t['jitter_m']} m from the line through their "
+                   f"neighbours{before}. GPS positions of ships jitter by 2.6 m or more; a track this smooth is computed.")
+    return out
 
 
 def copernicus_link(lat: float, lon: float, t: str) -> str:
@@ -307,6 +325,10 @@ def page(c: dict, has_preview: bool) -> str:
     preview_tags = (f'<meta property="og:image" content="{PAGE}/finding/{ref}.png">\n<meta name="twitter:card" content="summary_large_image">'
                     if has_preview else '<meta name="twitter:card" content="summary">')
     ev = evidence(c)
+    own = own_ais(c)
+    own_html = ('<h2>Its own AIS</h2>' + ''.join(f'<p>{e(x)}</p>' for x in own) +
+                '<p class="note">From BarentsWatch historic AIS, which records for each message whether a Norwegian land station '
+                'or a satellite received it. How these checks work: <a href="../methodology.html">Method</a>.</p>') if own else ''
     return f"""<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -341,6 +363,8 @@ def page(c: dict, has_preview: bool) -> str:
 
 <h2>Timeline (UTC)</h2>
 <table>{rows}</table>
+
+{own_html}
 
 <h2>Radar images{', circle at the AIS position' if c.get('kind') == 'position_unconfirmed' else ''}</h2>
 {f'<p>{e(ev)}</p>' if ev else ''}

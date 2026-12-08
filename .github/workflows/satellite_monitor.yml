@@ -49,6 +49,12 @@ jobs:
           BARENTSWATCH_CLIENT_SECRET: ${{ secrets.BARENTSWATCH_CLIENT_SECRET }}
         run: python scripts/verify_watched.py
 
+      - name: The ship's own AIS in position findings (who still hears it; is its track computed)
+        continue-on-error: true
+        env:
+          BARENTSWATCH_CLIENT_SECRET: ${{ secrets.BARENTSWATCH_CLIENT_SECRET }}
+        run: python scripts/ais_checks.py
+
       - name: Sea scan (ships on radar that are not on AIS, two areas, 80 m)
         continue-on-error: true
         env:

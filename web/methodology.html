@@ -121,6 +121,15 @@ from 224 cargo ships and tankers of 100 m or more (694,000 fixes) there was no i
       was seeing ships in it.</td></tr>
   <tr><td>Sea state</td><td>Wave height and wind at the spot and hour, from the Open-Meteo marine and weather models
       (grid of about 5 to 10 km). Radar sees ships less well in rough sea.</td></tr>
+  <tr><td>Who hears it</td><td>Each AIS message records the network that received it: Norwegian land stations, which hear
+      ships about 40 to 70 nm away, or satellites. If land stations stop receiving the ship for more than a day while
+      they receive other ships near the positions it broadcasts (at least 100 positions from 3 ships), the transmitter
+      is not where its messages say. GPS jamming does not explain this: it corrupts the position a ship reports, not how
+      far its signal reaches.</td></tr>
+  <tr><td>Computed track</td><td>GPS positions jitter by metres. Measured as the median distance of each position from
+      the line through its two neighbours, ship moving at 0.3 kn or more. Tested 5 to 8 December 2026 on 75 ships from
+      the live feed: ordinary ships 2.6 m or more, AIS buoys on fishing nets 0.7 to 1.1 m. Below 0.5 m over 50 or more
+      positions the track is taken as computed, not measured.</td></tr>
   <tr><td>Ends</td><td>When radar shows a ship at its AIS position again, when the ship has not been on AIS in Norwegian
       coverage for 3 days, or after 10 days without an image of its AIS position. A ship not on AIS beside another ship:
       when it is not there in 3 images in a row.</td></tr>

@@ -20,9 +20,9 @@
   :root { --bg:#121314; --fg:#e4e5e6; --muted:#8a8e93; --line:#25272a; --panel:#18191b;
           --alert:#eceef0; --ok:#9aa0a6; --radar:#9aa0a6;       /* findings: the lightest tone, apart from every category */
           /* Three bright hues on a darkened map, apart for colour-blind readers too (checked with the dataviz validator,
-             all pairs): Norwegian military and police sky blue, Russian ships and the shadow fleet violet (the shadow fleet
-             hollow), Chinese ships coral. No red or yellow. Findings: the lightest tone, apart from every category. */
-          --sanctioned:#a06ff0; --shadow_flag_tanker:#a06ff0; --russia:#a06ff0; --china:#f29560; --norway_state:#62d0f5; --other:#8a8e93; }
+             all pairs): Norwegian military and police sky blue, Russian ships violet, the shadow fleet orchid and hollow
+             (related to Russian, not the same), Chinese ships coral. No red or yellow. Findings: the lightest tone, apart from every category. */
+          --sanctioned:#db66c4; --shadow_flag_tanker:#db66c4; --russia:#a06ff0; --china:#f29560; --norway_state:#62d0f5; --other:#8a8e93; }
   * { box-sizing:border-box; }
   body { margin:0; background:var(--bg); color:var(--fg); font:14.5px/1.5 Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
          -webkit-font-smoothing:antialiased; }
@@ -430,7 +430,8 @@ function timeline(c) {          // [time or null, observation], in order
       t.push([r.items[0].time, n === 1 ? `Satellite image: ${what}` : `${n} satellite images, to ${utc(r.items.at(-1).time).slice(0, 16)}: ${what}`]);
     });
     const j = c.ais_jump;
-    if (j) t.push([j.time, `AIS position ${nm(j.km)} from the one ${j.minutes} min earlier, which would take ${j.knots} kn`]);
+    if (j) t.push([j.time, `AIS position ${nm(j.km)} from the one ${j.minutes} min earlier, which would take ${j.knots} kn` +
+                  (j.from?.speed != null && j.from?.course != null ? `; before it the ship was making ${j.from.speed} kn on course ${Math.round(j.from.course)}°` : '')]);
     t.sort((a, b) => a[0] < b[0] ? -1 : 1);
   } else if (c.kind === 'no_ais') {
     c.checks.forEach((x, i) => {
@@ -493,7 +494,17 @@ function evidenceLine(c) {      // one sentence: why the empty images count
   if (n) parts.push(`In ${shown.length} of the ${no.length} images without it, radar found ${f} of the ${n} nearest other ships of 60 m or more ` +
                     `on AIS in the same image (${range(shown.flatMap(x => x.list.map(y => y.km)))} km away).`);
   if (waves.length) parts.push(`Waves ${range(waves)} m.`);
-  return parts.length ? el('div', 'evid', parts.join(' ')) : null;
+  const own = [], r = c.radio || {}, t = c.track || {}, num = x => x.toLocaleString('en');      // the ship's own AIS (scripts/ais_checks.py)
+  if (r.not_heard) own.push(`Norwegian land stations last received its signal ${utc(r.last_land)}. Since then its ${num(r.satellite_since)} ` +
+    `positions have come only through satellites, while land stations received ${num(r.others.land)} positions from ${r.others.ships} other ships ` +
+    `near the positions it broadcast.`);
+  if (t.generated) own.push(`Since ${t.from.slice(0, 10)} its positions lie a median ${t.jitter_m} m from the line through their neighbours` +
+    `${t.before_m ? ` (before: ${t.before_m} m)` : ''}. GPS positions of ships jitter by 2.6 m or more; a track this smooth is computed.`);
+  if (!parts.length && !own.length) return null;
+  const box = el('div');
+  if (parts.length) box.appendChild(el('div', 'evid', parts.join(' ')));
+  if (own.length) box.appendChild(el('div', 'evid', 'Its own AIS: ' + own.join(' ')));
+  return box;
 }
 
 function openViewer(c, x) {     // one radar picture, large, with everything known about it
