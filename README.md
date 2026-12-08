@@ -1,6 +1,6 @@
 # Arctic Shadow Tracker
 
-Satellite images checked against where ships say they are, in the waters off Norway.
+Satellite images checked against where ships say they are in Arctic waters.
 
 Technically: Copernicus Sentinel-1 radar compared with AIS in Norwegian and Barents waters, to find ships that are not
 where their AIS says, and ships that are not on AIS at all.
