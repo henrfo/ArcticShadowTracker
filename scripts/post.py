@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """
-Post findings to Bluesky: one post when a finding opens (its sentence, its page as a link card with its radar
-strip), and one reply when it ends. Nothing else: no post per image.
+Post findings to Bluesky: one post per finding once it has stood for HOLD_HOURS (its sentence, its page as a link card
+with its radar strip), one reply when it ends, and one reply if it is set aside. Nothing else: no post per image.
+The delay leaves time to retract a mistake (a GitHub issue closed with the label 'not a finding', scripts/notify.py)
+before it is posted.
 
     python scripts/post.py site            # after scripts/pages.py has built site/finding/
     python scripts/post.py site --dry-run  # print what would be posted
@@ -27,6 +29,7 @@ from pages import PAGE, is_finding, state, statement  # noqa: E402
 PDS = 'https://bsky.social/xrpc'
 POSTED = BASE / 'data' / 'posted.json'
 MAX_CHARS = 300
+HOLD_HOURS = 24
 
 
 def title(c: dict) -> str:
@@ -75,39 +78,57 @@ def main() -> int:
         print("No BLUESKY_HANDLE / BLUESKY_APP_PASSWORD: skipped.")
         return 0
     posted = json.loads(POSTED.read_text()) if POSTED.exists() else {}
+    now = datetime.now(timezone.utc)
+    stamp = now.strftime('%Y-%m-%dT%H:%M:%SZ')
     todo = []
     for c in case_store.load():
         ref = c.get('ref')
-        if not ref or not is_finding(c):
+        if not ref:
             continue
         p = posted.get(ref) or {}
+        if p.get('uri') and c['status'] in ('set_aside', 'cleared') and not p.get('set_aside'):
+            todo.append((c, 'set_aside'))
+            continue
+        if not is_finding(c):
+            continue
         if not p.get('uri'):
-            todo.append((c, False))
+            if not p.get('seen'):
+                posted[ref] = {'seen': stamp}           # first seen as a finding: posted after HOLD_HOURS if it stands
+                print(f"  {ref}: a finding since now; posted after {HOLD_HOURS} h if it still stands")
+            elif (now - datetime.fromisoformat(p['seen'].replace('Z', '+00:00'))).total_seconds() >= HOLD_HOURS * 3600:
+                todo.append((c, 'new'))
         elif c['status'] == 'ended' and not p.get('ended'):
-            todo.append((c, True))
+            todo.append((c, 'ended'))
     if not todo:
-        print("Nothing new to post.")
+        print("Nothing to post now.")
+        if not dry:
+            POSTED.write_text(json.dumps(posted, indent=1))
         return 0
     jwt = did = None
     if not dry:
         jwt, did = session(handle, password)
-    for c, ended in todo:
+    for c, what in todo:
         ref, link = c['ref'], f"{PAGE}/finding/{c['ref']}.html"
-        text = text_for(c, ended)
+        if what == 'set_aside':
+            text = f"{title(c)}: set aside. {(c.get('set_aside') or {}).get('reason', '')}"
+            text = text if len(text) <= MAX_CHARS else text[:MAX_CHARS - 1] + '…'
+        else:
+            text = text_for(c, what == 'ended')
         print(f"  {ref}: {text}")
         if dry:
             continue
+        reply = {k: posted[ref][k] for k in ('uri', 'cid')} if what != 'new' else None
+        card = state(c) if what == 'set_aside' else f"{statement(c)}. {state(c)}"
         try:
-            res = post(jwt, did, text, link, f"{ref} · {title(c)}", f"{statement(c)}. {state(c)}",
-                       site / 'finding' / f'{ref}.png', reply_to={k: posted[ref][k] for k in ('uri', 'cid')} if ended else None)
+            res = post(jwt, did, text, link, f"{ref} · {title(c)}", card,
+                       site / 'finding' / f'{ref}.png' if what != 'set_aside' else None, reply_to=reply)
         except Exception as exc:
             print(f"    failed: {exc}")
             continue
-        now = datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
-        if ended:
-            posted[ref]['ended'] = {**res, 'time': now}
+        if what == 'new':
+            posted[ref] = {**posted.get(ref, {}), **res, 'time': stamp}
         else:
-            posted[ref] = {**res, 'time': now}
+            posted[ref][what] = {**res, 'time': stamp}
     if not dry:
         POSTED.write_text(json.dumps(posted, indent=1))
     return 0

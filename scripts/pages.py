@@ -77,6 +77,8 @@ def statement(c: dict) -> str:
 
 
 def state(c: dict) -> str:
+    if c['status'] == 'set_aside' and c.get('set_aside'):
+        return f"Set aside: {c['set_aside']['reason']}"
     if c['status'] == 'ended' and c.get('ended'):
         return f"Ended {utc(c['ended']['time'])}: {c['ended']['reason']}."
     if c.get('kind') == 'no_ais':
@@ -414,8 +416,10 @@ def main() -> int:
     out = Path(sys.argv[1] if len(sys.argv) > 1 else BASE / 'site')
     cases = json.loads((BASE / 'data' / 'cases.json').read_text())['cases']
     findings = sorted((c for c in cases if is_finding(c) and c.get('ref')), key=latest, reverse=True)
+    retracted = [c for c in cases if c.get('ref') and c['status'] == 'set_aside' and (c.get('set_aside') or {}).get('by') == 'owner'
+                 and c.get('kind') in ('position_unconfirmed', 'no_ais')]       # set aside after it was a finding: its link stays
     (out / 'finding').mkdir(parents=True, exist_ok=True)
-    for c in findings:
+    for c in findings + retracted:
         ok = preview(c, out / 'finding' / f"{c['ref']}.png")
         (out / 'finding' / f"{c['ref']}.html").write_text(page(c, ok), encoding='utf-8')
     now = datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')

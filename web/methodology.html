@@ -211,6 +211,10 @@ Copernicus Browser (free; choose "Use anonymously").</p>
 (OpenSanctions), non-commercial use only. Satellite: contains modified Copernicus Sentinel data 2026.</p>
 
 <h2>Corrections</h2>
+<p>A finding that turns out wrong is set aside, not deleted: it stays in the log with the reason. The owner does this by
+closing the finding's GitHub issue with the label "not a finding" and a one-line reason; the page follows within 15
+minutes. Findings are posted on Bluesky only after they have stood for 24 hours; a post about a finding set aside later
+gets a reply saying so.</p>
 <table>
   <tr><th>Case</th><th>What happened</th><th>Outcome</th></tr>
   <tr><td>AST-2026-003 ATLANT</td><td>Flagged as an AIS gap in the Skagerrak, at the edge of Norwegian coverage.</td>
@@ -218,6 +222,12 @@ Copernicus Browser (free; choose "Use anonymously").</p>
       the Danish cross-check.</td></tr>
   <tr><td>AST-2026-004 LISTIGA</td><td>Flagged as an AIS gap 19 nm outside Norwegian territorial waters.</td>
       <td>Set aside: it would not qualify under the coverage rule.</td></tr>
+  <tr><td>AST-2026-006 LURONGYUANYU638, AST-2026-008 RONG HENG 539</td><td>Identity entries for Chinese fishing vessels
+      heard only by satellite.</td><td>Set aside 8 December 2026: built on corrupt AIS (courses over 360 degrees, one
+      'at' 84 degrees north). Led to the corrupt-AIS rule.</td></tr>
+  <tr><td>AST-2026-009, AST-2026-010</td><td>Ships not on AIS beside two boats near Harstad.</td><td>Set aside the day
+      they opened: fish farms or skerries in a fjord (820 to 7,110 m long). Led to the rules on fjords, size and fixed
+      spots.</td></tr>
 </table>
 </main>
 <footer>Arctic Shadow Tracker ·  · <a href="https://github.com/henrfo/ArcticShadowTracker">Source</a> ·

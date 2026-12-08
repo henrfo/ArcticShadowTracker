@@ -9,14 +9,19 @@ ship during its AIS gap. Other cases (log entries on the page) get no issue.
     ship back / lost -> comment + close
 
 Progress is remembered in each case's 'notified' field, so nothing is sent twice.
+
+Corrections: an issue the owner closes with the label 'not a finding' sets its case aside, with the owner's last
+comment as the reason (shown on the page; a Bluesky post about it gets a reply, scripts/post.py).
 Needs the `gh` CLI with GH_TOKEN (GitHub Actions: secrets.GITHUB_TOKEN, issues: write).
 Use --dry-run to print instead of posting.
 """
 
+import json
 import os
+import re
 import subprocess
 import sys
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -49,6 +54,11 @@ def gh(*args) -> str:
     if DRY:
         print('gh', *args[:2], '|', ' '.join(str(a) for a in args[2:])[:300].replace('\n', ' / '))
         return 'https://github.com/x/y/issues/0'
+    return subprocess.run(['gh', *args, '--repo', REPO], check=True, capture_output=True, text=True).stdout.strip()
+
+
+def gh_read(*args) -> str:
+    """A read-only gh call: runs in a dry run too."""
     return subprocess.run(['gh', *args, '--repo', REPO], check=True, capture_output=True, text=True).stdout.strip()
 
 
@@ -209,9 +219,41 @@ def closed_text(c: dict) -> str:
             f"kept AIS off or left the area; what happened after it left coverage isn't known.")
 
 
+CORRECTION_LABEL = 'not a finding'
+BOTS = ('github-actions', 'github-actions[bot]', 'app/github-actions')
+
+
+def corrections(cases: list) -> int:
+    """Issues closed with the label CORRECTION_LABEL set their case aside, the owner's last comment as the reason. So a
+    finding can be retracted from GitHub (the phone app too) without touching code or data."""
+    try:
+        issues = json.loads(gh_read('issue', 'list', '--state', 'closed', '--label', CORRECTION_LABEL, '--limit', '100',
+                               '--json', 'number,comments') or '[]')
+    except Exception as exc:
+        print(f"  corrections not read: {exc}")
+        return 0
+    by_number = {i['number']: i for i in issues}
+    done = 0
+    for c in cases:
+        i = by_number.get(c.get('issue'))
+        if not i or c['status'] in ('set_aside', 'cleared'):
+            continue
+        said = [x['body'].strip() for x in i.get('comments') or [] if (x.get('author') or {}).get('login') not in BOTS and x.get('body')]
+        c['status'] = 'set_aside'
+        reason = re.sub(r'^\s*set aside\s*[:.]?\s*', '', said[-1], flags=re.I) if said else ''
+        c['set_aside'] = {'reason': (reason or 'Retracted by the owner.')[:500], 'by': 'owner', 'issue': i['number'],
+                          'time': datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')}
+        c['notified']['closed'] = True
+        print(f"  {c.get('ref')} set aside from issue #{i['number']}: {c['set_aside']['reason']}")
+        done += 1
+    return done
+
+
 def main() -> int:
     cases = case_store.load()
     sent = 0
+    if corrections(cases) and not DRY:
+        case_store.save(cases)
     for c in cases:
         n = c['notified']
         if not n['opened'] and not finding(c):

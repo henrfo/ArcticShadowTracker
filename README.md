@@ -46,6 +46,11 @@ schedule runs them hours late.
 | | | `scripts/notify.py` | One GitHub issue per finding; comments on new images; closes it when the finding ends |
 | Sanctions (`shadow-fleet-update.yml`) | weekly | `src/shadow_fleet_crawler.py` | Sanctions and shadow-fleet lists from OpenSanctions, matched by IMO |
 
+Corrections: close a finding's GitHub issue with the label `not a finding` and a one-line comment; within 15 minutes
+the case is set aside with that reason and stays in the log. Findings go to Bluesky
+([@arcticshadowtrack.bsky.social](https://bsky.app/profile/arcticshadowtrack.bsky.social)) only after standing for 24 hours;
+a post about a finding set aside later gets a reply.
+
 Findings end on their own:
 - radar shows the ship at its AIS position again;
 - the ship has been off AIS in Norwegian coverage for 3 days;
