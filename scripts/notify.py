@@ -196,6 +196,8 @@ def radar_text(c: dict, r: dict) -> str:
 
 
 def closed_text(c: dict) -> str:
+    if c['status'] == 'ended':
+        return f"Ended {when(c['ended']['time'])}: {c['ended']['reason']}."
     if c['status'] == 'cleared':
         return f"Cleared: {c['cleared']['note']} Source: {c['cleared']['by']}."
     if c['status'] == 'back':
@@ -230,7 +232,7 @@ def main() -> int:
             gh('issue', 'comment', str(c['issue']), '--body', radar_text(c, r))
             sent += 1
         n['radar'] = len(c['radar'])
-        if c['status'] in ('back', 'lost', 'cleared') and not n['closed']:
+        if c['status'] in ('back', 'lost', 'cleared', 'ended') and not n['closed']:
             gh('issue', 'comment', str(c['issue']), '--body', closed_text(c))
             gh('issue', 'close', str(c['issue']))
             n['closed'] = True

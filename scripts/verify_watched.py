@@ -39,7 +39,7 @@ from shapely.geometry import Point, shape
 
 BASE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(BASE))
-from src import barentswatch, cases as case_store, copernicus, infrastructure, radar, zones  # noqa: E402
+from src import barentswatch, cases as case_store, copernicus, infrastructure, radar, seastate, zones  # noqa: E402
 from src.ais_ship_types import get_ship_type  # noqa: E402
 from src.mmsi_country_reference import MMSI_COUNTRY_MAP  # noqa: E402
 
@@ -67,6 +67,11 @@ STILL_KN = 1.0
 COAST_KM = 5
 NEED_SANCTIONED, NEED_OTHER = 2, 3
 SPENT = [0.0]             # satellite quota used by this run
+CONTROL_MIN_M = 60        # other ships on AIS in a 'no ship' image that radar should also see
+CONTROL_EDGE_KM = 2       # ... at least this far inside the image
+CONTROL_KM, CONTROL_SHIPS, CONTROL_BOX_KM = 150, 3, 4    # nearest ships in the same image, this far at most
+ENDED_SILENT_DAYS = 3     # a position case ends when the ship has not been on AIS here for this long
+STATIC = {}               # MMSI -> ship length, from the live AIS snapshot
 
 
 def parse(s: str) -> datetime:
@@ -105,13 +110,60 @@ def ais_position(token: str, mmsi: str, t: datetime, pts: list = None):
             a['longitude'] + f * (b['longitude'] - a['longitude']))
 
 
-def check(cop: str, ship: dict, t: datetime, lat: float, lon: float, keep_image: bool = False) -> dict:
+def lengths(bw: str) -> dict:
+    if not STATIC:
+        STATIC.update({str(v['mmsi']): v.get('shipLength') for v in barentswatch.fetch_latest(bw)})
+    return STATIC
+
+
+def controls(cop: str, bw: str, lat: float, lon: float, t: datetime, mmsi: str) -> dict | None:
+    """The CONTROL_SHIPS nearest other ships of CONTROL_MIN_M or more on AIS that are in the same radar image (up to
+    CONTROL_KM away), each looked at in a small cut-out of that image: did radar find them? Shows that radar was
+    seeing ships in that image. A few hundredths of a satellite unit."""
+    import scan                                        # scripts/scan.py: both AIS sources, ships moved to the image time
+    half = CONTROL_KM / 111.32
+    half_lon = half / max(math.cos(math.radians(lat)), 0.1)
+    try:
+        fixes, names = scan.ais_fixes(bw, [lon - half_lon, lat - half, lon + half_lon, lat + half], t)
+    except Exception:
+        return None
+    size = lengths(bw)
+    near = sorted((km(lat, lon, x['lat'], x['lon']), x) for x in scan.ais_at(fixes, t)
+                  if x['mmsi'] != str(mmsi) and x['gap_min'] <= 10 and (size.get(x['mmsi']) or 0) >= CONTROL_MIN_M
+                  and not any(w in (names.get(x['mmsi']) or '').upper() for w in ('BUOY', 'BOUY')))
+    out = []
+    for d, x in near:
+        if len(out) >= CONTROL_SHIPS or d > CONTROL_KM:
+            break
+        if not far_from_land(x['lat'], x['lon']):
+            continue
+        h = CONTROL_BOX_KM / 111.32
+        hl = h / max(math.cos(math.radians(x['lat'])), 0.1)
+        box = [x['lon'] - hl, x['lat'] - h, x['lon'] + hl, x['lat'] + h]
+        try:
+            vh = copernicus.download_vh16(cop, box, iso(t))
+        except Exception:
+            continue
+        SPENT[0] += copernicus.units(vh.shape[1], vh.shape[0])
+        cy, cx = vh.shape[0] // 2, vh.shape[1] // 2
+        if np.isnan(vh[cy - 3:cy + 4, cx - 3:cx + 4]).mean() > 0.5:
+            continue                                   # not in this image
+        found = any(km(o['lat'], o['lon'], x['lat'], x['lon']) <= x['reach_km'] for o in radar.detect_ships(vh, box))
+        out.append({'name': ' '.join((names.get(x['mmsi']) or x['mmsi']).split()), 'mmsi': x['mmsi'],
+                    'km': round(d), 'found': found})
+    return {'v': 2, 'ships': len(out), 'found': sum(c['found'] for c in out), 'list': out}
+
+
+def check(cop: str, ship: dict, t: datetime, lat: float, lon: float, keep_image: bool = False,
+          bw: str = None, scene: str = None) -> dict:
     half_lon = BOX_DEG / max(math.cos(math.radians(lat)), 0.1)
     bbox = [round(lon - half_lon, 4), round(lat - BOX_DEG, 4), round(lon + half_lon, 4), round(lat + BOX_DEG, 4)]
     vh = copernicus.download_vh16(cop, bbox, iso(t))
     h, w = vh.shape
     SPENT[0] += copernicus.units(w, h)
     result = {'time': iso(t), 'ais': {'lat': round(lat, 5), 'lon': round(lon, 5)}, 'bbox': bbox}
+    if scene:
+        result['scene'] = scene
     if np.isnan(vh[h // 2 - 2:h // 2 + 3, w // 2 - 2:w // 2 + 3]).mean() > 0.5:
         result['verdict'] = 'no_coverage'
         return result
@@ -124,7 +176,45 @@ def check(cop: str, ship: dict, t: datetime, lat: float, lon: float, keep_image:
     if keep_image or result['verdict'] == 'not_found':
         stamp = iso(t).replace('-', '').replace(':', '')
         result['image'] = radar.save_png(vh, f"verify-{ship['mmsi']}-{stamp}.png")
+        sea = seastate.at(lat, lon, t)
+        if sea:
+            result['sea'] = sea
+        if result['verdict'] == 'not_found' and bw:
+            ctl = controls(cop, bw, lat, lon, t, ship['mmsi'])
+            if ctl:
+                result['controls'] = ctl
     return result
+
+
+def enrich(ref: str) -> int:
+    """Add scene, sea state and control ships to the images of an existing position case (python ... --enrich REF)."""
+    cases = case_store.load()
+    case = next(c for c in cases if c.get('ref') == ref)
+    cop, bw = copernicus.get_token(), barentswatch.get_token()
+    out = []
+    for x in case['satellite_checks']:
+        t, a = parse(x['time']), x['ais']
+        if 'scene' not in x:
+            box = [a['lon'] - 0.01, a['lat'] - 0.01, a['lon'] + 0.01, a['lat'] + 0.01]
+            near = [s for s in copernicus.find_passes(cop, box, iso(t - timedelta(minutes=2)), iso(t + timedelta(minutes=2))) if s.get('id')]
+            if near:
+                x['scene'] = min(near, key=lambda s: abs((parse(s['time']) - t).total_seconds()))['id']
+        if 'sea' not in x:
+            sea = seastate.at(a['lat'], a['lon'], t)
+            if sea:
+                x['sea'] = sea
+        if x['verdict'] == 'not_found' and (x.get('controls') or {}).get('v') != 2:
+            ctl = controls(cop, bw, a['lat'], a['lon'], t, case['mmsi'])
+            if ctl:
+                x['controls'] = ctl
+        out.append(x)
+        c = x.get('controls')
+        print(f"  {x['time'][:16]} {x['verdict']:10s} scene {str(x.get('scene'))[:40]:40s} sea {x.get('sea')} "
+              + (f"control ships found {c['found']}/{c['ships']}" if c else ''))
+    case['satellite_checks'] = out
+    case_store.save(cases)
+    print(f"{ref}: {len(out)} images, {SPENT[0]:.0f} satellite units")
+    return 0
 
 
 # ---------- any ship, every pass ----------
@@ -187,7 +277,7 @@ def new_checks(cop: str, bw: str, ship: dict, since: datetime, now: datetime, ha
         if pos is None or not (x0 <= pos[1] <= x1 and y0 <= pos[0] <= y1):
             continue
         try:
-            r = check(cop, ship, t, *pos, keep_image=True)
+            r = check(cop, ship, t, *pos, keep_image=True, bw=bw, scene=p.get('id'))
         except Exception as exc:
             print(f"  {ship['name']} {p['time']}: check failed: {exc}")
             continue
@@ -257,6 +347,7 @@ def follow_cases(cases: list, cop: str, bw: str, now: datetime, budget: int) -> 
             continue
         latest = parse(c['satellite_checks'][-1]['time'])
         if now - latest > timedelta(days=FOLLOW_DAYS):
+            end(c, now, f'No radar image of its AIS position for {FOLLOW_DAYS} days')
             continue
         ship = {**{k: c.get(k) for k in ('mmsi', 'name')}, 'last': c['last']}
         try:
@@ -269,7 +360,20 @@ def follow_cases(cases: list, cop: str, bw: str, now: datetime, budget: int) -> 
             a = more[-1]['ais']
             c['last'] = {**c['last'], 'lat': a['lat'], 'lon': a['lon']}
             used += len(more)
+        newest = c['satellite_checks'][-1]
+        heard = parse(pts[-1]['msgtime']) if pts else latest
+        if newest['verdict'] == 'confirmed':
+            end(c, parse(newest['time']), 'Radar shows a ship at its AIS position again')
+        elif now - heard > timedelta(days=ENDED_SILENT_DAYS):
+            end(c, heard, 'No longer on AIS in Norwegian waters')
     return used
+
+
+def end(case: dict, t: datetime, reason: str) -> None:
+    """A finding is over. The issue is commented and closed by notify.py."""
+    case['status'] = 'ended'
+    case['ended'] = {'time': iso(t), 'reason': reason}
+    print(f"  {case.get('ref')} {case['name']}: ended ({reason})")
 
 
 def far_from_land(lat: float, lon: float) -> bool:
@@ -374,7 +478,8 @@ def main() -> int:
                 if pos is None or not sc['shape'].contains(Point(pos[1], pos[0])) or not far_from_land(*pos):
                     continue
                 try:
-                    r = check(cop, s, t, *pos, keep_image=bool(rec['checks']) and rec['checks'][-1]['verdict'] == 'not_found')
+                    r = check(cop, s, t, *pos, keep_image=bool(rec['checks']) and rec['checks'][-1]['verdict'] == 'not_found',
+                              bw=bw, scene=sc.get('id'))
                 except Exception as exc:
                     print(f"  {s['name']} {sc['time']}: check failed: {exc}")
                     continue
@@ -399,6 +504,8 @@ def main() -> int:
 
 
 if __name__ == '__main__':
+    if '--enrich' in sys.argv:
+        sys.exit(enrich(sys.argv[sys.argv.index('--enrich') + 1]))
     if '--ship' in sys.argv:
         args = dict(zip(sys.argv[1::1], sys.argv[2::1]))
         sys.exit(check_ship(args['--ship'], parse(args.get('--since', iso(datetime.now(timezone.utc) - timedelta(days=13)))[:10] + 'T00:00:00+00:00'),

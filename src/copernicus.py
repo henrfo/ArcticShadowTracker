@@ -32,14 +32,15 @@ def get_token() -> str:
 
 
 def find_passes(token: str, bbox: list, start_iso: str, end_iso: str) -> list:
-    """Sentinel-1 images intersecting bbox in a time window: [{'time', 'bbox'}], oldest first."""
+    """Sentinel-1 images intersecting bbox in a time window: [{'time', 'bbox', 'id'}], oldest first (id: product name)."""
     resp = requests.post(f'{API}/catalog/1.0.0/search', timeout=60,
                          headers={'Authorization': f'Bearer {token}'},
                          json={'bbox': bbox, 'limit': 100, 'datetime': f'{start_iso}/{end_iso}',
                                'collections': ['sentinel-1-grd']})
     resp.raise_for_status()
-    found = {f['properties']['datetime']: f['bbox'] for f in resp.json().get('features', [])}
-    return [{'time': t, 'bbox': b} for t, b in sorted(found.items())]
+    found = {f['properties']['datetime']: {'time': f['properties']['datetime'], 'bbox': f['bbox'], 'id': f.get('id')}
+             for f in resp.json().get('features', [])}
+    return [found[t] for t in sorted(found)]
 
 
 def box_size_px(bbox: list, res_m: float) -> tuple:
@@ -79,7 +80,7 @@ def find_scenes(token: str, bbox: list, start_iso: str, end_iso: str) -> list:
                          json={'bbox': bbox, 'limit': 100, 'datetime': f'{start_iso}/{end_iso}',
                                'collections': ['sentinel-1-grd']})
     resp.raise_for_status()
-    found = {f['properties']['datetime']: {'time': f['properties']['datetime'], 'geometry': f['geometry'],
+    found = {f['properties']['datetime']: {'time': f['properties']['datetime'], 'geometry': f['geometry'], 'id': f.get('id'),
                                            'orbit': f['properties'].get('sat:relative_orbit'),
                                            'direction': f['properties'].get('sat:orbit_state'),
                                            'polarizations': f['properties'].get('sar:polarizations'),

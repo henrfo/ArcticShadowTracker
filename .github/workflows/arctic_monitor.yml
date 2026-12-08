@@ -69,6 +69,7 @@ jobs:
           cp data/status.json site/ 2>/dev/null || echo "no data status yet"
           cp web/methodology.html site/
           python scripts/export.py site
+          python scripts/pages.py site        # a page per finding, link-preview images, feed.xml
 
       - name: Deploy to GitHub Pages
         uses: peaceiris/actions-gh-pages@v4

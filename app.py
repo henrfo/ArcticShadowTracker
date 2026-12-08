@@ -93,6 +93,24 @@ def data(name):
                     headers={'Cache-Control': 'no-store'})
 
 
+@app.route('/feed.xml')
+def feed():
+    upstream = requests.get(f'{PAGES}/feed.xml', timeout=15)
+    return Response(upstream.content, status=upstream.status_code, mimetype='application/atom+xml',
+                    headers={'Cache-Control': 'no-store'})
+
+
+@app.route('/finding/<name>')
+def finding(name):                   # finding/AST-2026-005.html and its link-preview image, built by scripts/pages.py
+    import re
+    m = re.fullmatch(r'AST-\d{4}-\d{3}\.(html|png)', name)
+    if not m:
+        return Response('Not found', status=404)
+    upstream = requests.get(f'{PAGES}/finding/{name}', timeout=15)
+    return Response(upstream.content, status=upstream.status_code,
+                    mimetype='text/html' if m.group(1) == 'html' else 'image/png', headers={'Cache-Control': 'no-store'})
+
+
 @app.route('/layers.json')
 def layers():
     return send_file(PAGE.parent / 'layers.json', mimetype='application/json')

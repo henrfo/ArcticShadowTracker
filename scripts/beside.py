@@ -32,7 +32,7 @@ from scipy.ndimage import label
 BASE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(BASE))
 sys.path.insert(0, str(BASE / 'scripts'))
-from src import barentswatch, cases as case_store, copernicus, radar  # noqa: E402
+from src import barentswatch, cases as case_store, copernicus, radar, seastate  # noqa: E402
 import verify_watched as vw  # noqa: E402
 
 BOX_KM = 11                  # wide enough for a ship 2.7 nm away
@@ -74,7 +74,7 @@ def download(cop: str, bbox: list, time_iso: str) -> np.ndarray:
     return np.where(raw == 0, np.nan, (raw - 1) / 500 - 60)
 
 
-def look(cop: str, bw: str, mmsi: str, t: datetime, pts: list, stamp: str) -> dict | None:
+def look(cop: str, bw: str, mmsi: str, t: datetime, pts: list, stamp: str, scene: str = None) -> dict | None:
     """One pass: is another ship near the AIS ship? None when the AIS position is unknown or not imaged."""
     pos = vw.ais_position(bw, mmsi, t, pts)
     if pos is None:
@@ -91,6 +91,11 @@ def look(cop: str, bw: str, mmsi: str, t: datetime, pts: list, stamp: str) -> di
     near = min(pts, key=lambda q: abs((vw.parse(q['msgtime']) - t).total_seconds()))
     check = {'time': vw.iso(t), 'ship': {'lat': round(lat, 5), 'lon': round(lon, 5), 'course': near.get('courseOverGround'),
                                          'speed': near.get('speedOverGround')}, 'result': 'alone'}
+    if scene:
+        check['scene'] = scene
+    sea = seastate.at(lat, lon, t)
+    if sea:
+        check['sea'] = sea
     lab, n = label(vh > np.nanmedian(vh) + VH_OVER_SEA_DB)
     m_per_px = BOX_KM * 1000 / PX
     found = []
@@ -155,7 +160,7 @@ def checks_since(cop: str, bw: str, mmsi: str, since: datetime, now: datetime, h
         if pos is None or not (x0 <= pos[1] <= x1 and y0 <= pos[0] <= y1) or not vw.far_from_land(*pos):
             continue
         try:
-            r = look(cop, bw, mmsi, t, pts, vw.iso(t).replace('-', '').replace(':', ''))
+            r = look(cop, bw, mmsi, t, pts, vw.iso(t).replace('-', '').replace(':', ''), p.get('id'))
         except Exception as exc:
             print(f"  {p['time']}: failed: {exc}")
             continue
@@ -176,13 +181,16 @@ def update(case: dict) -> None:
     case['radar_length_m'] = [lengths[0], lengths[-1]] if lengths else None
     tail = [c['result'] for c in case['checks'][-ALONE_TO_END:]]
     if len(tail) == ALONE_TO_END and all(r == 'alone' for r in tail):
-        case['ended'] = case['checks'][-ALONE_TO_END]['time']
+        case['status'] = 'ended'
+        case['ended'] = {'time': case['checks'][-ALONE_TO_END]['time'],
+                         'reason': f"Not beside {case['beside']['name']} in {ALONE_TO_END} radar images in a row"}
 
 
 def open_case(cases: list, ship: dict, checks: list) -> dict:
     """A case for the ship not on AIS beside `ship`, or the existing one, with these checks."""
     mmsi = ship['mmsi']
-    case = next((c for c in cases if c.get('kind') == 'no_ais' and (c.get('beside') or {}).get('mmsi') == str(mmsi)), None)
+    case = next((c for c in cases if c.get('kind') == 'no_ais' and (c.get('beside') or {}).get('mmsi') == str(mmsi)
+                 and c['status'] != 'ended'), None)
     seen = [c for c in checks if c['result'] == 'beside']
     if case is None:
         case = {'id': f"noais-{mmsi}-{seen[0]['time'][:16].replace('-', '').replace(':', '')}", 'kind': 'no_ais',
@@ -205,7 +213,7 @@ def from_queue(cases: list, cop: str, bw: str, now: datetime) -> int:
         checked = item.get('checked')
         if checked and (checked >= item['last'] or now - vw.parse(checked) < timedelta(days=RECHECK_DAYS)):
             continue
-        if any(c.get('kind') == 'no_ais' and (c.get('beside') or {}).get('mmsi') == mmsi for c in cases):
+        if any(c.get('kind') == 'no_ais' and (c.get('beside') or {}).get('mmsi') == mmsi and c['status'] != 'ended' for c in cases):
             item['checked'] = vw.iso(now)                         # already a case: the follow-up takes care of it
             continue
         if looked >= QUEUE_PER_RUN:
@@ -283,7 +291,30 @@ def follow() -> int:
     return 0
 
 
+def enrich(ref: str) -> int:
+    """Scene ID and sea state for the images of an existing case (python scripts/beside.py --enrich REF)."""
+    cases = case_store.load()
+    case = next(c for c in cases if c.get('ref') == ref)
+    cop = copernicus.get_token()
+    for x in case['checks']:
+        t, a = vw.parse(x['time']), x['ship']
+        if 'scene' not in x:
+            box = [a['lon'] - 0.01, a['lat'] - 0.01, a['lon'] + 0.01, a['lat'] + 0.01]
+            near = [s for s in copernicus.find_passes(cop, box, vw.iso(t - timedelta(minutes=2)), vw.iso(t + timedelta(minutes=2))) if s.get('id')]
+            if near:
+                x['scene'] = min(near, key=lambda s: abs((vw.parse(s['time']) - t).total_seconds()))['id']
+        if 'sea' not in x:
+            sea = seastate.at(a['lat'], a['lon'], t)
+            if sea:
+                x['sea'] = sea
+        print(f"  {x['time'][:16]} {x['result']:7s} {str(x.get('scene'))[:40]:40s} {x.get('sea')}")
+    case_store.save(cases)
+    return 0
+
+
 if __name__ == '__main__':
+    if '--enrich' in sys.argv:
+        sys.exit(enrich(sys.argv[sys.argv.index('--enrich') + 1]))
     if '--follow' in sys.argv:
         sys.exit(follow())
     args = dict(zip(sys.argv[1:], sys.argv[2:]))
