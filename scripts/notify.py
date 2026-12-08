@@ -10,8 +10,9 @@ ship during its AIS gap. Other cases (log entries on the page) get no issue.
 
 Progress is remembered in each case's 'notified' field, so nothing is sent twice.
 
-Corrections: an issue the owner closes with the label 'not a finding' sets its case aside, with the owner's last
-comment as the reason (shown on the page; a Bluesky post about it gets a reply, scripts/post.py).
+Corrections, two ways: the owner replies to GitHub's email about a finding with 'not a finding: <reason>' (the reply
+becomes the owner's comment), or closes the issue with the label 'not a finding'. The case is set aside with that
+reason (shown on the page; a Bluesky post about it gets a reply, scripts/post.py).
 Needs the `gh` CLI with GH_TOKEN (GitHub Actions: secrets.GITHUB_TOKEN, issues: write).
 Use --dry-run to print instead of posting.
 """
@@ -249,10 +250,58 @@ def corrections(cases: list) -> int:
     return done
 
 
+REPLY_KEY = re.compile(r'^\s*not a finding\b\s*[:.\-–]*\s*(.*)', re.I | re.S)
+
+
+def reply_reason(body: str) -> str | None:
+    """The reason if a comment says 'not a finding: <reason>' (first lines only; an email reply's quoted text is cut)."""
+    m = REPLY_KEY.match(body or '')
+    if not m:
+        return None
+    lines = []
+    for line in m.group(1).splitlines():
+        if line.startswith('>') or re.match(r'^\s*On .+wrote:\s*$', line) or line.strip() == '--':
+            break
+        lines.append(line.strip())
+    return ' '.join(x for x in lines if x).strip() or 'Retracted by the owner.'
+
+
+def replies(cases: list) -> int:
+    """An owner comment 'not a finding: <reason>' on an open finding issue (a reply to GitHub's email is such a comment)
+    sets the case aside with that reason, then labels and closes the issue. Comments by anyone else are ignored."""
+    owner = REPO.split('/')[0].lower()
+    try:
+        issues = json.loads(gh_read('issue', 'list', '--state', 'open', '--limit', '100', '--json', 'number,comments') or '[]')
+    except Exception as exc:
+        print(f"  replies not read: {exc}")
+        return 0
+    by_number = {i['number']: i for i in issues}
+    done = 0
+    for c in cases:
+        i = by_number.get(c.get('issue'))
+        if not i or c['status'] in ('set_aside', 'cleared'):
+            continue
+        said = [reply_reason(x['body']) for x in i.get('comments') or [] if ((x.get('author') or {}).get('login') or '').lower() == owner]
+        said = [x for x in said if x]
+        if not said:
+            continue
+        reason = said[-1][:500]
+        c['status'] = 'set_aside'
+        c['set_aside'] = {'reason': reason, 'by': 'owner', 'issue': i['number'],
+                          'time': datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')}
+        c['notified']['closed'] = True
+        gh('issue', 'edit', str(i['number']), '--add-label', CORRECTION_LABEL)
+        gh('issue', 'comment', str(i['number']), '--body', f"Set aside: {reason}")
+        gh('issue', 'close', str(i['number']))
+        print(f"  {c.get('ref')} set aside by the owner's reply on #{i['number']}: {reason}")
+        done += 1
+    return done
+
+
 def main() -> int:
     cases = case_store.load()
     sent = 0
-    if corrections(cases) and not DRY:
+    if (corrections(cases) + replies(cases)) and not DRY:
         case_store.save(cases)
     for c in cases:
         n = c['notified']
@@ -260,6 +309,8 @@ def main() -> int:
             continue                    # a log entry; it gets an issue only if radar later makes it a finding
         if not n['opened']:
             heading, body = opened_text(c)
+            body += ('\n\n---\nNot a finding? Reply to this email with `not a finding: <one line why>`. '
+                     'It is set aside with that reason within 15 minutes, and not posted on Bluesky.')
             c['issue'] = int(gh('issue', 'create', '--title', heading, '--body', body).rsplit('/', 1)[-1])
             n['opened'] = True
             sent += 1
