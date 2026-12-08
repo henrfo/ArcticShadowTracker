@@ -328,6 +328,7 @@ def page(c: dict, has_preview: bool) -> str:
                     if has_preview else '<meta name="twitter:card" content="summary">')
     ev = evidence(c)
     own = own_ais(c)
+    notes_html = ('<h2>Notes</h2>' + ''.join(f'<p>{e(n)}</p>' for n in c['notes'])) if c.get('notes') else ''
     own_html = ('<h2>Its own AIS</h2>' + ''.join(f'<p>{e(x)}</p>' for x in own) +
                 '<p class="note">From BarentsWatch historic AIS, which records for each message whether a Norwegian land station '
                 'or a satellite received it. How these checks work: <a href="../methodology.html">Method</a>.</p>') if own else ''
@@ -365,6 +366,8 @@ def page(c: dict, has_preview: bool) -> str:
 
 <h2>Timeline (UTC)</h2>
 <table>{rows}</table>
+
+{notes_html}
 
 {own_html}
 

@@ -132,6 +132,9 @@
   .legend .item:hover { background:#232427; } .legend .item.off { opacity:.35; }
   .legend .key { display:flex; gap:12px; padding:6px 8px 2px; margin-top:4px; border-top:1px solid var(--line); color:var(--muted); font-size:12px; }
   .legend .key span { display:flex; align-items:center; gap:5px; }
+  .legend .key .tt { margin-left:auto; background:none; border:0; padding:0; font:inherit; color:var(--muted); cursor:pointer; }
+  .legend .key .tt:hover { color:var(--fg); }
+  #map.notracks .trk { display:none; }                          /* tracks switched off (key or replay bar) */
   #map.focus .trk { opacity:.12; }
   .legend .n { color:var(--muted); margin-left:auto; padding-left:16px; font-variant-numeric:tabular-nums; } .legend .short { display:none; }
   .leaflet-container { font-family:inherit; }
@@ -279,6 +282,12 @@ function arrow(color, course, moving, hollow, speed) {      // a dot, and a line
   return L.divIcon({ className: 'ship', iconSize: [14, 14], iconAnchor: [7, 7],
     html: `<svg width="56" height="56" viewBox="-28 -28 56 56" style="position:absolute;left:-21px;top:-21px;pointer-events:none;overflow:visible;` +
           `filter:drop-shadow(0 0 3px ${color}66);transform:rotate(${Number(course) || 0}deg)">${vec}${dot}</svg>` });
+}
+const tracksOn = () => localStorage.getItem('tracks') !== 'off';     // ship tracks on the map, on unless switched off
+function setTracks(on) {
+  map.getContainer().classList.toggle('notracks', !on);
+  on ? localStorage.removeItem('tracks') : localStorage.setItem('tracks', 'off');
+  document.querySelectorAll('[data-tracks]').forEach(b => { b.textContent = on ? 'Hide tracks' : 'Show tracks'; });
 }
 const tag = (latlng, text, color, dy = -8, cls = '') => L.marker(latlng, { interactive: false, icon: L.divIcon({ className: cls, iconSize: [0, 0],
   html: `<div class="tag" style="transform:translate(12px,${dy}px);color:${color || ''}">${esc(text)}</div>` }) });
@@ -566,6 +575,10 @@ function caseRow(c, mode = 'log') {
     const say = el('div', 'say'); say.innerHTML = esc(summary(c)).replace(/\d{4}-\d{2}-\d{2}/g, d => `<span class="nw">${d}</span>`);
     r.append(head, say, el('div', 'state', stateText(c)), strip(c));
   }
+  else if (c.status === 'set_aside' && c.set_aside) {          // a correction: say what it was, not what it was first taken for
+    const why = c.set_aside.reason.replace(/^not a ship[:.]?\s*/i, '');
+    r.append(head, el('div', 'line', /^not a ship/i.test(c.set_aside.reason) ? `Set aside, not a ship: ${why}` : `Set aside: ${why}`));
+  }
   else r.append(head, el('div', 'line', summary(c) + (c.status === 'cleared' ? ' · cleared' : c.status === 'set_aside' ? ' · set aside' : '')));
   const more = el('div', 'more');
   const sec = t => more.appendChild(el('div', 'sec', t));
@@ -580,6 +593,7 @@ function caseRow(c, mode = 'log') {
     `${o.name}${o.flag ? ` (${o.flag})` : ''}${o.from ? `, ${o.from}${o.to && o.to !== o.from ? '–' + o.to : ''}` : ''}`).join('; ') + '.'));
   sec('Timeline (UTC)');
   timeline(c).forEach(([t, text]) => { const d = el('div', 'tl'); d.append(el('span', 't', t ? utc(t).slice(0, 16) : ''), el('span', null, text)); more.appendChild(d); });
+  if (c.notes?.length) { sec('Notes'); c.notes.forEach(n => more.appendChild(el('div', 'evid', n))); }      // facts found by looking across cases
   if (c.kind === 'position_unconfirmed' && c.satellite_checks.some(x => x.image)) {
     sec('Radar images, circle at the AIS position');
     const ev = evidenceLine(c); if (ev) more.appendChild(ev);
@@ -832,8 +846,11 @@ function legend(groups) {        // the map key; click a category to show or hid
   const key = el('div', 'key');
   key.innerHTML = [['.9', 'last 2 h'], ['.45', 'to 48 h'], ['.2', 'to 7 days']].map(([d, t]) =>
     `<span><svg width="22" height="6"><line x1="2" y1="3" x2="20" y2="3" stroke="#d0d2d6" stroke-width="2" stroke-linecap="round" stroke-opacity="${d}"/></svg>${t}</span>`).join('');
+  const tt = el('button', 'tt', tracksOn() ? 'Hide tracks' : 'Show tracks'); tt.dataset.tracks = ''; key.appendChild(tt);
+  tt.onclick = e => { L.DomEvent.stop(e); setTracks(!tracksOn()); };
   box.appendChild(key);
   const rp = el('button', 'rp', 'Replay the last 7 days'); rp.onclick = () => replay.start(); box.appendChild(rp);
+  setTracks(tracksOn());
   L.DomEvent.disableClickPropagation(box);
   new (L.Control.extend({ onAdd: () => box }))({ position: 'topleft' }).addTo(map);
 }
@@ -848,8 +865,9 @@ const replay = (() => {
   let cardEvents = [];
   bar.innerHTML = '<button data-a="play">Pause</button><input type="range" min="0" max="1000" value="0"><span class="rt"></span>' +
                   '<select title="Speed"><option value="90">Slow</option><option value="40" selected>Normal</option><option value="15">Fast</option></select>' +
-                  '<button data-a="close">Close</button>';
+                  `<button data-a="tracks" data-tracks>${tracksOn() ? 'Hide tracks' : 'Show tracks'}</button><button data-a="close">Close</button>`;
   L.DomEvent.disableClickPropagation(bar); L.DomEvent.disableScrollPropagation(bar);
+  bar.querySelector('[data-a=tracks]').onclick = () => setTracks(!tracksOn());
   const [playBtn, slider, label, speed, closeBtn] = [bar.querySelector('[data-a=play]'), bar.querySelector('input'), bar.querySelector('.rt'),
                                                        bar.querySelector('select'), bar.querySelector('[data-a=close]')];
   let ships = [], events = [], t0 = 0, t1 = 0, now = 0, playing = false, last = 0, holdUntil = 0, shown = '';
