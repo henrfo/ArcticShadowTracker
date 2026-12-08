@@ -32,7 +32,7 @@
   h1 { margin:0; font-size:22px; font-weight:650; letter-spacing:-.01em; }
   h1 a { color:inherit; text-decoration:none; display:flex; align-items:center; gap:12px; }
   .mark { flex:none; }
-  .sub { color:var(--muted); margin-top:4px; }
+  .sub { color:var(--muted); margin-top:4px; } #updated { display:inline-block; margin-right:2em; }
   nav { display:flex; gap:22px; } nav a { color:var(--muted); cursor:pointer; text-decoration:none; } nav a:hover { color:var(--fg); }
   main { display:grid; grid-template-columns:var(--side, 440px) 6px 1fr; height:calc(100vh - 98px - 30px); border-top:1px solid var(--line); }
   #bar { height:30px; display:flex; align-items:center; justify-content:space-between; gap:24px; padding:0 16px 0 36px;
@@ -109,6 +109,8 @@
   .rdot { filter:drop-shadow(0 0 2px #000); }
   #rinset { position:absolute; top:66px; right:12px; z-index:1000; width:230px; display:none; flex-direction:column; gap:8px; }
   #map.replaying #rinset { display:flex; }
+  #rzoom { position:absolute; inset:0; width:100%; height:100%; z-index:999; pointer-events:none; display:none; }
+  #map.replaying #rzoom { display:block; } #rzoom line { stroke:#eceef0; stroke-opacity:.3; stroke-width:1; }
   #rinset .card { background:rgba(24,25,27,.95); border:1px solid var(--line); border-radius:6px; padding:6px; cursor:pointer; }
   #rinset .pic { position:relative; aspect-ratio:1; background:#000; overflow:hidden; }
   #rinset .pic img { width:100%; height:100%; display:block; }
@@ -174,7 +176,7 @@
 <header>
   <div>
     <h1><a href="./" title="Reload with the latest data">Arctic Shadow Tracker</a></h1>
-    <div class="sub">Satellite images checked against where ships say they are, in the waters off Norway.<span id="updated"></span></div>
+    <div class="sub"><span id="updated"></span>Satellite images checked against where ships say they are, in the waters off Norway.</div>
   </div>
   <nav><a href="methodology.html">Method</a><a id="about-link">About</a></nav>
 </header>
@@ -687,7 +689,7 @@ function render(watch, cases, verified, seen, status) {
   UPDATED = new Date(watch.updated); SHIPS = watch.ships; SEEN = seen; CASES = cases;
   cases.filter(isFinding).forEach(c => { if (c.mmsi) LINKED.add(String(c.mmsi)); if (c.beside) LINKED.add(String(c.beside.mmsi)); });
   statusBar(watch, status, verified);
-  $('updated').textContent = ` Updated ${utc(watch.updated)}.`;
+  $('updated').textContent = `Updated ${utc(watch.updated)}.`;
   const list = $('list');
   const findings = cases.filter(isFinding).sort((a, b) => (isEnded(a) - isEnded(b)) || lastSeen(b).localeCompare(lastSeen(a)));
   const fsec = el('div'); fsec.id = 'findings';
@@ -819,6 +821,8 @@ const replay = (() => {
   bar.id = 'replay';
   const inset = L.DomUtil.create('div', '', map.getContainer()); inset.id = 'rinset';      // the radar image of the moment
   L.DomEvent.disableClickPropagation(inset); L.DomEvent.disableScrollPropagation(inset);
+  const zoom = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); zoom.id = 'rzoom'; map.getContainer().appendChild(zoom);
+  let cardEvents = [];
   bar.innerHTML = '<button data-a="play">Pause</button><input type="range" min="0" max="1000" value="0"><span class="rt"></span>' +
                   '<select title="Speed"><option value="90">Slow</option><option value="40" selected>Normal</option><option value="15">Fast</option></select>' +
                   '<button data-a="close">Close</button>';
@@ -880,7 +884,26 @@ const replay = (() => {
     });
     const cards = events.filter(e => e.on && e.x.image).slice(-2).reverse();     // the newest two pictures
     const key = cards.map(e => e.x.time + e.c.ref).join();
-    if (key !== shown) { shown = key; inset.replaceChildren(...cards.map(card)); }
+    if (key !== shown) { shown = key; cardEvents = cards; inset.replaceChildren(...cards.map(card)); }
+    lines();
+  }
+  // Faint lines from the picture's two outer corners to the circle on the map, as a zoom: the picture is that spot.
+  function lines() {
+    const box = map.getContainer().getBoundingClientRect(), out = [], R = 12;
+    [...inset.children].forEach((d, i) => {
+      const e = cardEvents[i], r = d.querySelector('.pic').getBoundingClientRect();
+      if (!e || !r.width) return;                                                    // the second picture is hidden on phones
+      const c = map.latLngToContainerPoint([e.lat, e.lon]), x0 = r.left - box.left, y0 = r.top - box.top, x1 = r.right - box.left, y1 = r.bottom - box.top;
+      if (c.x > x0 - R && c.x < x1 + R && c.y > y0 - R && c.y < y1 + R) return;     // the circle is under the picture
+      const ang = (x, y) => Math.atan2(y - c.y, x - c.x), mid = ang((x0 + x1) / 2, (y0 + y1) / 2);
+      const rel = q => { const a = ang(q[0], q[1]) - mid; return Math.atan2(Math.sin(a), Math.cos(a)); };
+      const k = [[x0, y0], [x1, y0], [x0, y1], [x1, y1]].sort((p, q) => rel(p) - rel(q));
+      [[k[0], -1], [k[3], 1]].forEach(([q, side]) => {                               // each to its tangent point on the circle
+        const a = ang(q[0], q[1]) + side * Math.acos(R / Math.hypot(q[0] - c.x, q[1] - c.y));
+        out.push(`<line x1="${q[0]}" y1="${q[1]}" x2="${c.x + R * Math.cos(a)}" y2="${c.y + R * Math.sin(a)}"/>`);
+      });
+    });
+    zoom.innerHTML = out.join('');
   }
   function card(e) {
     const d = el('div', 'card'), pic = el('div', 'pic'), im = el('img');
@@ -910,9 +933,9 @@ const replay = (() => {
   function start() {
     if (OTHERS && map.hasLayer(OTHERS)) { OTHERS.remove(); OTHERS._off = true; }
     activate(null); t1 = UPDATED.getTime(); t0 = t1 - DAYS * 864e5; now = t0; shown = ''; holdUntil = 0; inset.replaceChildren();
-    build(); layer.addTo(map); map.getContainer().classList.add('replaying'); draw(); play(true);
+    build(); layer.addTo(map); map.getContainer().classList.add('replaying'); map.on('move zoom resize', lines); draw(); play(true);
   }
-  function stop() { play(false); layer.remove(); map.getContainer().classList.remove('replaying');
+  function stop() { play(false); layer.remove(); map.getContainer().classList.remove('replaying'); map.off('move zoom resize', lines); zoom.innerHTML = '';
                    if (OTHERS?._off) { OTHERS.addTo(map); OTHERS._off = false; } }
   return { start, stop, seek: t => { now = new Date(t).getTime(); draw(); }, pause: () => play(false) };
 })();
