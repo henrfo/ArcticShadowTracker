@@ -68,6 +68,8 @@ Also in the repository:
 | Copernicus Sentinel-1 (Copernicus Data Space Ecosystem) | Radar images | Copernicus licence; contains modified Copernicus Sentinel data 2026 |
 | OpenSanctions | Sanctions and shadow-fleet lists | CC BY-NC 4.0, non-commercial |
 | Open-Meteo | Wave height and wind for each radar image | CC BY 4.0 |
+| Global Fishing Watch | Names, flags and owners of finding ships; AIS presence and port visits in an area (by hand) | Non-commercial; credit Global Fishing Watch |
+| gpsjam.org | GPS interference reported by aircraft, map layer | Credit gpsjam.org |
 | TeleGeography, EMODnet, Kartverket, OurAirports | Cables, pipelines, zones, airports | As published |
 
 Published data:

@@ -85,7 +85,7 @@ def index():
 DATA_TYPES = {'json': 'application/json', 'geojson': 'application/geo+json', 'csv': 'text/csv'}
 
 
-@app.route('/<any("watch.json", "cases.json", "verified.json", "seen.json", "digest.json", "status.json", "others.json",'
+@app.route('/<any("watch.json", "cases.json", "verified.json", "seen.json", "digest.json", "status.json", "others.json", "jamming.json",'
            ' "ships.csv", "ships.geojson", "cases.csv", "cases.geojson"):name>')
 def data(name):
     upstream = requests.get(f'{PAGES}/{name}', timeout=15)

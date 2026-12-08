@@ -77,6 +77,10 @@ jobs:
           GFW_TOKEN: ${{ secrets.GFW_TOKEN }}
         run: python scripts/identity.py
 
+      - name: GPS interference from aircraft (gpsjam.org, last 7 days)
+        continue-on-error: true
+        run: python scripts/jamming.py
+
       - name: Cross-check southern cases against Danish AIS (published ~3 days later)
         run: python scripts/crosscheck_dk.py
 
@@ -120,7 +124,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data/cases.json data/verified.json data/digest.json data/status.json data/units.json data/detections data/beside_queue.json 2>/dev/null || true
+          git add data/cases.json data/verified.json data/digest.json data/status.json data/units.json data/detections data/beside_queue.json data/jamming.json 2>/dev/null || true
           if git diff --staged --quiet; then echo "no changes"; exit 0; fi
           git commit -m "Radar investigation $(date -u '+%Y-%m-%d %H:%M UTC')"
           # Same lines changed by another run meanwhile: keep this run's, then check the files still parse.
