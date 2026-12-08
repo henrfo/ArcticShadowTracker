@@ -1,7 +1,9 @@
 # Arctic Shadow Tracker
 
-Sentinel-1 radar against AIS in Norwegian and Barents waters: ships that are not where they say, and ships that say
-nothing.
+Satellite images checked against where ships say they are, in the waters off Norway.
+
+Technically: Copernicus Sentinel-1 radar compared with AIS in Norwegian and Barents waters, to find ships that are not
+where their AIS says, and ships that are not on AIS at all.
 
 **Live:** https://arcticshadowtracker.eu (mirror: https://henrfo.github.io/ArcticShadowTracker/) ·
 **Method:** [methodology.html](https://arcticshadowtracker.eu/methodology.html) ·

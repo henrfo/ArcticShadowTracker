@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Arctic Shadow Tracker</title>
-<meta name="description" content="Sentinel-1 radar against AIS in Norwegian and Barents waters: ships that are not where they say, and ships that say nothing.">
+<meta name="description" content="Satellite images checked against where ships say they are, in the waters off Norway.">
 <meta property="og:title" content="Arctic Shadow Tracker">
-<meta property="og:description" content="Sentinel-1 radar against AIS in Norwegian and Barents waters: ships that are not where they say, and ships that say nothing.">
+<meta property="og:description" content="Satellite images checked against where ships say they are, in the waters off Norway.">
 <meta property="og:image" content="https://arcticshadowtracker.eu/og.png">
 <meta property="og:url" content="https://arcticshadowtracker.eu/">
 <meta property="og:type" content="website">
@@ -96,6 +96,7 @@
   .shot.whole img { width:100%; height:100%; left:0; top:0; }
   .work { color:var(--muted); font-size:13px; padding:12px 0 2px; }
   .finding .state { color:var(--muted); font-size:13px; margin-top:2px; }
+  .head .flag { color:var(--muted); white-space:nowrap; }
   .legend .rp { display:block; width:calc(100% - 16px); margin:6px 8px 3px; padding:4px 0; background:none; border:1px solid var(--line);
                 border-radius:4px; color:var(--fg); font:inherit; font-size:12.5px; cursor:pointer; } .legend .rp:hover { background:#232427; }
   #replay { position:absolute; left:50%; bottom:46px; transform:translateX(-50%); z-index:1000; display:none; align-items:center; gap:12px;
@@ -104,7 +105,7 @@
   #replay button, #replay select { background:none; border:1px solid var(--line); color:var(--fg); border-radius:4px; padding:3px 10px; font:inherit; cursor:pointer; }
   #replay select option { background:var(--panel); }
   #replay input { width:min(380px, 34vw); accent-color:#c9ccd1; } #replay .rt { min-width:150px; white-space:nowrap; font-variant-numeric:tabular-nums; }
-  #map.replaying .leaflet-marker-icon.ship, #map.replaying .fring { display:none; } #map.replaying .trk { opacity:.1; }
+  #map.replaying .leaflet-marker-icon.ship, #map.replaying .fring, #map.replaying .stag { display:none; } #map.replaying .trk { opacity:.1; }
   .rdot { filter:drop-shadow(0 0 2px #000); }
   #rinset { position:absolute; top:66px; right:12px; z-index:1000; width:230px; display:none; flex-direction:column; gap:8px; }
   #map.replaying #rinset { display:flex; }
@@ -172,8 +173,8 @@
 <body>
 <header>
   <div>
-    <h1><a href="./" title="Reload with the latest data"><svg class="mark" width="20" height="20" viewBox="0 0 32 32" aria-hidden="true"><path d="M16 5 L23.5 26 L16 21 L8.5 26 Z" fill="#c9ccd1"/></svg>Arctic Shadow Tracker</a></h1>
-    <div class="sub">Sentinel-1 radar against AIS in Norwegian and Barents waters: ships that are not where they say, and ships that say nothing.<span id="updated"></span></div>
+    <h1><a href="./" title="Reload with the latest data">Arctic Shadow Tracker</a></h1>
+    <div class="sub">Satellite images checked against where ships say they are, in the waters off Norway.<span id="updated"></span></div>
   </div>
   <nav><a href="methodology.html">Method</a><a id="about-link">About</a></nav>
 </header>
@@ -258,7 +259,7 @@ cursor.addTo(map);
 map.createPane('infra').style.zIndex = 350;              // under ships and evidence
 const shipsLayer = L.layerGroup().addTo(map);
 const evidence = L.layerGroup().addTo(map);      // what's shown for the selected case
-let active = null, UPDATED = null, SHIPS = [], SEEN = {}, GROUPS = {}, CASES = [];
+let active = null, UPDATED = null, SHIPS = [], SEEN = {}, GROUPS = {}, CASES = [], LINKED = new Set(), OTHERS = null, LAYERS_CONTROL = null;
 const HIDDEN = new Set(JSON.parse(localStorage.getItem('hidden') || '[]'));   // categories switched off in the key
 
 function arrow(color, course, moving) {
@@ -266,7 +267,7 @@ function arrow(color, course, moving) {
   return L.divIcon({ className: 'ship', iconSize: [18, 18], iconAnchor: [9, 9],
     html: `<svg width="18" height="18" viewBox="-9 -9 18 18" style="transform:rotate(${moving ? Number(course) || 0 : 0}deg)">${shape}</svg>` });
 }
-const tag = (latlng, text, color, dy = -8) => L.marker(latlng, { interactive: false, icon: L.divIcon({ className: '', iconSize: [0, 0],
+const tag = (latlng, text, color, dy = -8, cls = '') => L.marker(latlng, { interactive: false, icon: L.divIcon({ className: cls, iconSize: [0, 0],
   html: `<div class="tag" style="transform:translate(12px,${dy}px);color:${color || ''}">${esc(text)}</div>` }) });
 
 // Tracks as on the old map: last 2 h solid, to 48 h dashed, to 7 days dotted. Points are [lat, lon, minutes ago].
@@ -535,7 +536,8 @@ function strip(c) {             // the newest radar pictures, on the closed find
 function caseRow(c, mode = 'log') {
   const r = el('div', 'row case ' + (mode === 'finding' ? 'finding' : 'logrow'));
   const head = el('div', 'head');
-  head.append(el('span', 'name', c.name), el('span', 'meta', c.ref || ''));
+  head.append(el('span', 'name', c.name), ...(c.country && c.country !== 'Unknown' ? [el('span', 'flag', `(${c.country})`)] : []),
+              el('span', 'meta', c.ref || ''));
   if (mode === 'finding') {
     const say = el('div', 'say'); say.innerHTML = esc(summary(c)).replace(/\d{4}-\d{2}-\d{2}/g, d => `<span class="nw">${d}</span>`);
     r.append(head, say, el('div', 'state', stateText(c)), strip(c));
@@ -675,6 +677,7 @@ function workLine(verified) {   // what was checked, so that no finding means so
 
 function render(watch, cases, verified, seen, status) {
   UPDATED = new Date(watch.updated); SHIPS = watch.ships; SEEN = seen; CASES = cases;
+  cases.filter(isFinding).forEach(c => { if (c.mmsi) LINKED.add(String(c.mmsi)); if (c.beside) LINKED.add(String(c.beside.mmsi)); });
   statusBar(watch, status, verified);
   $('updated').textContent = ` Updated ${utc(watch.updated)}.`;
   const list = $('list');
@@ -687,6 +690,7 @@ function render(watch, cases, verified, seen, status) {
     L.circleMarker([c.last.lat, c.last.lon], { radius: 9, color: css('alert'), weight: 1.5, fill: false, className: 'fring' }).addTo(shipsLayer)
       .bindTooltip(`${c.ref} · ${c.name}`, { direction: 'top', offset: [0, -8] })
       .on('click', e => { L.DomEvent.stopPropagation(e); row.click(); row.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); });
+    tag([c.last.lat, c.last.lon], c.kind === 'no_ais' ? 'Ship not on AIS' : c.name, css('alert'), 8, 'stag').addTo(shipsLayer);
   });
   fsec.appendChild(workLine(verified));
   list.appendChild(fsec);
@@ -717,6 +721,7 @@ function render(watch, cases, verified, seen, status) {
                                                      zIndexOffset: (ORDER.length - rank) * 1000 }).addTo(layer);
       const tip = el('div'); tip.append(el('b', null, s.name), el('br'), el('span', null, `${LABEL[s.watch]} · ${typeName(s)} · ${s.country} flag`));
       m.bindTooltip(tip, { direction: 'top', offset: [0, -8] });
+      if (LINKED.has(String(s.mmsi))) tag([s.last.lat, s.last.lon], s.name, css(g), -8, 'stag').addTo(layer);     // named: tied to a finding
       const row = shipRow(s, m, verified[s.mmsi]);
       m.on('click', e => { L.DomEvent.stopPropagation(e); row.click(); row.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); });
       section.appendChild(row);
@@ -833,7 +838,8 @@ const replay = (() => {
       pts.sort((a, b) => a[0] - b[0]);
       const g = groupOf(s), dot = L.circleMarker([0, 0], { radius: 4, color: '#111', weight: 1, fillColor: css(g), fillOpacity: 1, className: 'rdot' })
         .bindTooltip(`${s.name} · ${LABEL[s.watch] || ''}`, { direction: 'top', offset: [0, -6] });
-      return { s, g, pts, dot, on: false };
+      const label = LINKED.has(String(s.mmsi)) ? tag([0, 0], s.name, css(g)) : null;
+      return { s, g, pts, dot, label, on: false };
     });
     events = [];
     CASES.filter(isFinding).forEach(c => {
@@ -856,8 +862,8 @@ const replay = (() => {
     slider.value = Math.round((now - t0) / (t1 - t0) * 1000);
     ships.forEach(x => {
       const p = HIDDEN.has(x.g) ? null : where(x.pts, now);
-      if (p) { x.dot.setLatLng(p); if (!x.on) { x.dot.addTo(layer); x.on = true; } }
-      else if (x.on) { layer.removeLayer(x.dot); x.on = false; }
+      if (p) { x.dot.setLatLng(p); x.label?.setLatLng(p); if (!x.on) { x.dot.addTo(layer); x.label?.addTo(layer); x.on = true; } }
+      else if (x.on) { layer.removeLayer(x.dot); if (x.label) layer.removeLayer(x.label); x.on = false; }
     });
     events.forEach(e => {
       const show = now >= e.t && now < e.t + HOLD;
@@ -894,12 +900,23 @@ const replay = (() => {
   slider.oninput = () => { now = t0 + slider.value / 1000 * (t1 - t0); draw(); };
   closeBtn.onclick = () => stop();
   function start() {
+    if (OTHERS && map.hasLayer(OTHERS)) { OTHERS.remove(); OTHERS._off = true; }
     activate(null); t1 = UPDATED.getTime(); t0 = t1 - DAYS * 864e5; now = t0; shown = ''; holdUntil = 0; inset.replaceChildren();
     build(); layer.addTo(map); map.getContainer().classList.add('replaying'); draw(); play(true);
   }
-  function stop() { play(false); layer.remove(); map.getContainer().classList.remove('replaying'); }
+  function stop() { play(false); layer.remove(); map.getContainer().classList.remove('replaying');
+                   if (OTHERS?._off) { OTHERS.addTo(map); OTHERS._off = false; } }
   return { start, stop, seek: t => { now = new Date(t).getTime(); draw(); }, pause: () => play(false) };
 })();
+
+function drawOthers(d) {          // every other ship on AIS: faint dots, a hint of the traffic around
+  if (!d?.ships?.length) return;
+  const r = L.canvas({ pane: 'infra' });
+  OTHERS = L.layerGroup(d.ships.map(p => L.circleMarker(p, { renderer: r, radius: 1.6, stroke: false, fillColor: '#a8acb1',
+                                                              fillOpacity: .3, interactive: false })));
+  OTHERS.addTo(map);
+  LAYERS_CONTROL?.addOverlay(OTHERS, `Other ships on AIS (${d.ships.length.toLocaleString('en')})`);
+}
 
 function drawLayers(d) {
   if (!d) return;
@@ -916,7 +933,7 @@ function drawLayers(d) {
     'Heliports (incl. offshore)': L.layerGroup(d.airports.filter(a => a.type === 'heliport').map(point('#a8abaf', 2.5))),
   };
   Object.entries(overlays).forEach(([k, l]) => { if (!/Airports|Heliports/.test(k)) l.addTo(map); });
-  L.control.layers(null, overlays, { collapsed: true, position: 'topright' }).addTo(map);
+  LAYERS_CONTROL = L.control.layers(null, overlays, { collapsed: true, position: 'topright' }).addTo(map);
 }
 
 // side panel: drag to resize, button to hide (remembered)
@@ -941,8 +958,9 @@ function drawLayers(d) {
 
 const getJSON = url => fetch(url, { cache: 'no-store' }).then(r => r.ok ? r.json() : null).catch(() => null);
 Promise.all([getJSON('watch.json'), getJSON('cases.json'), getJSON('layers.json'), getJSON('verified.json'), getJSON('seen.json'),
-             getJSON('status.json')]).then(([watch, cases, layers, verified, seen, status]) => {
+             getJSON('status.json'), getJSON('others.json')]).then(([watch, cases, layers, verified, seen, status, others]) => {
   drawLayers(layers);
+  drawOthers(others);
   if (!watch) throw new Error('no data');
   render(watch, cases?.cases || [], verified || {}, seen || {}, status);
 }).catch(() => { $('list').innerHTML = '<div class="empty">Could not load ship data.</div>'; });

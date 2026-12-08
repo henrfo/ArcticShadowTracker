@@ -372,6 +372,13 @@ def main() -> int:
                          'course': v.get('courseOverGround')},
             })
 
+    # every other ship heard in the last 2 h, positions only: faint dots on the page's map
+    watched = {s['mmsi'] for s in ships}
+    others = [[round(v['latitude'], 3), round(v['longitude'], 3)] for v in latest
+              if v.get('latitude') is not None and str(v['mmsi']) not in watched and not str(v['mmsi']).startswith('99')
+              and now - datetime.fromisoformat(v['msgtime'].replace('Z', '+00:00')) < timedelta(hours=2)]
+    (WATCH_OUT.parent / 'others.json').write_text(json.dumps({'updated': iso(now), 'ships': others}, separators=(',', ':')))
+
     start, end = iso(now - timedelta(hours=WINDOW_HOURS)), iso(now)
     prev = previous_tracks()
     first_seen = iso(now - timedelta(days=HISTORY_DAYS))

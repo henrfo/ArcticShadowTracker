@@ -215,7 +215,8 @@ def preview(c: dict, path: Path) -> bool:
     W, H, n = 1200, 630, 6
     img = Image.new('RGB', (W, H), (18, 19, 20))
     d = ImageDraw.Draw(img)
-    d.text((56, 48), f"{c['name']}  ·  {c['ref']}", font=font(46, True), fill=(228, 229, 230))
+    flag = f" ({c['country']})" if c.get('country') and c['country'] != 'Unknown' else ''
+    d.text((56, 48), f"{c['name']}{flag}  ·  {c['ref']}", font=font(46, True), fill=(228, 229, 230))
     words, lines, cur = statement(c).split(), [], ''
     for w in words:                                        # wrap the statement to two lines
         if d.textlength(cur + ' ' + w, font=font(30)) > W - 112 and cur:
@@ -261,7 +262,7 @@ STYLE = """
   * { box-sizing:border-box; }
   body { margin:0; background:var(--bg); color:var(--fg); font:15px/1.6 Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; -webkit-font-smoothing:antialiased; }
   header { display:flex; justify-content:space-between; align-items:center; padding:22px 36px; border-bottom:1px solid var(--line); }
-  header a { color:var(--fg); text-decoration:none; font-weight:650; font-size:18px; display:flex; align-items:center; gap:10px; }
+  header a { color:var(--fg); text-decoration:none; font-weight:650; font-size:18px; }
   header nav { display:flex; gap:20px; } header nav a { font-weight:400; font-size:14px; color:var(--muted); }
   main { max-width:900px; margin:0 auto; padding:34px 28px 80px; }
   h1 { font-size:26px; font-weight:650; margin:0; } .ref { color:var(--muted); font-weight:400; font-size:18px; margin-left:8px; }
@@ -312,11 +313,11 @@ def page(c: dict, has_preview: bool) -> str:
 </head>
 <body>
 <header>
-  <a href="../"><svg width="18" height="18" viewBox="0 0 32 32" aria-hidden="true"><path d="M16 5 L23.5 26 L16 21 L8.5 26 Z" fill="#c9ccd1"/></svg>Arctic Shadow Tracker</a>
+  <a href="../">Arctic Shadow Tracker</a>
   <nav><a href="../#case={e(ref)}">On the map</a><a href="../methodology.html">Method</a></nav>
 </header>
 <main>
-<h1>{e(c['name'])}<span class="ref">{e(ref)}</span></h1>
+<h1>{e(c['name'])}{f' <span class="ref">({e(c["country"])})</span>' if c.get('country') and c['country'] != 'Unknown' else ''}<span class="ref">{e(ref)}</span></h1>
 <div class="say">{e(statement(c))}.</div>
 <div class="state">{e(state(c))}</div>
 
