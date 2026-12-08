@@ -22,6 +22,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
         with:
+          ref: main          # the branch as it is when the job starts, not when it was queued
           fetch-depth: 1
 
       - name: Setup Python 3.12
@@ -53,7 +54,9 @@ jobs:
           git add data/cases.json data/seen.json
           if git diff --staged --quiet; then echo "no changes"; exit 0; fi
           git commit -m "Cases update $(date -u '+%Y-%m-%d %H:%M UTC')"
-          git pull --rebase --autostash origin main
+          # Same lines changed by another run meanwhile: keep this run's, then check the files still parse.
+          git pull --rebase --autostash origin main || { git rebase --abort; git pull --rebase --autostash -X theirs origin main; }
+          python -c "import json,glob; [json.load(open(f)) for f in glob.glob('data/*.json')]"
           git push
 
       - name: Prepare the site (page, map layers, ship + case data)

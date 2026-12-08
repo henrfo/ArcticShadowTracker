@@ -8,6 +8,7 @@ It also starts those jobs on time. GitHub's own scheduler runs them hours late (
 that may start workflows in this repository), a timer here starts each job when its last run is old enough.
 """
 
+import fcntl
 import os
 import random
 import threading
@@ -26,26 +27,43 @@ app = Flask(__name__)
 WORKFLOWS = 'https://api.github.com/repos/henrfo/ArcticShadowTracker/actions/workflows'
 JOBS = {'arctic_monitor.yml': 15, 'satellite_monitor.yml': 180}      # minutes between runs
 DISPATCH_TOKEN = os.getenv('GH_DISPATCH_TOKEN')
-TIMER = {'on': bool(DISPATCH_TOKEN), 'started': {}, 'error': None}
+TIMER = {'on': bool(DISPATCH_TOKEN), 'started': {}, 'error': None, 'machine': os.getenv('FLY_MACHINE_ID')}
+
+
+def due(workflow: str, every: int, headers: dict) -> bool:
+    """No run of this job is waiting or running, and the newest one that was not cancelled is old enough."""
+    resp = requests.get(f'{WORKFLOWS}/{workflow}/runs', params={'per_page': 5}, headers=headers, timeout=15)
+    resp.raise_for_status()
+    runs = resp.json()['workflow_runs']
+    if any(r['status'] != 'completed' for r in runs):
+        return False
+    kept = [r for r in runs if r['conclusion'] != 'cancelled'][:1]
+    if not kept:
+        return True
+    age = (datetime.now(timezone.utc) - datetime.fromisoformat(kept[0]['created_at'].replace('Z', '+00:00'))).total_seconds() / 60
+    return age >= every
 
 
 def start_due_jobs() -> None:
     """Start each job whose newest run, by anyone, is older than its interval."""
     headers = {'Authorization': f'Bearer {DISPATCH_TOKEN}', 'Accept': 'application/vnd.github+json'}
     for workflow, every in JOBS.items():
-        runs = requests.get(f'{WORKFLOWS}/{workflow}/runs', params={'per_page': 1}, headers=headers, timeout=15)
-        runs.raise_for_status()
-        newest = runs.json()['workflow_runs'][:1]
-        age = (datetime.now(timezone.utc) - datetime.fromisoformat(newest[0]['created_at'].replace('Z', '+00:00'))
-               ).total_seconds() / 60 if newest else every
-        if age >= every:
+        if not due(workflow, every, headers):
+            continue
+        time.sleep(random.uniform(2, 20))        # another machine may be about to start it: look once more
+        if due(workflow, every, headers):
             requests.post(f'{WORKFLOWS}/{workflow}/dispatches', headers=headers, json={'ref': 'main'},
                           timeout=15).raise_for_status()
             TIMER['started'][workflow] = datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
 
 
 def timer() -> None:
-    time.sleep(random.uniform(0, 60))            # two server processes: do not check at the same second
+    lock = open('/tmp/timer.lock', 'w')          # two server processes on a machine: only one runs the timer.
+    try:                                         # (On 2026-12-08 both started the AIS job in the same second, every
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)     # 15 minutes for hours; the second copy failed each time.)
+    except OSError:
+        TIMER['on'] = 'held by the other process'
+        return
     while True:
         try:
             start_due_jobs()
