@@ -39,7 +39,7 @@ from shapely.geometry import Point, shape
 
 BASE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(BASE))
-from src import barentswatch, cases as case_store, copernicus, infrastructure, radar, seastate, zones  # noqa: E402
+from src import barentswatch, cases as case_store, copernicus, infrastructure, radar, radio, seastate, zones  # noqa: E402
 from src.ais_ship_types import get_ship_type  # noqa: E402
 from src.mmsi_country_reference import MMSI_COUNTRY_MAP  # noqa: E402
 
@@ -401,13 +401,17 @@ def candidates(bw: str, watch: dict, skip: set, now: datetime) -> list:
                   if s['watch'] == 'sanctioned' and (s.get('length_m') or 0) >= MIN_LENGTH_M
                   and zones.in_norwegian_zones(s['last']['lat'], s['last']['lon'])}
     waters = zones._data()[0]
+    try:
+        not_heard = radio.flags()          # heard only by satellites where land stations hear everyone else (src/radio.py)
+    except Exception:
+        not_heard = {}
     pick = {}
     for v in barentswatch.fetch_latest(bw):
         m = str(v['mmsi'])
         if v.get('latitude') is None or m in skip:
             continue
         big = 70 <= (v.get('shipType') or 0) <= 89 and (v.get('shipLength') or 0) >= BIG_M
-        if m in sanctioned or (big and zones.in_norwegian_zones(v['latitude'], v['longitude'])):
+        if m in sanctioned or m in not_heard or (big and zones.in_norwegian_zones(v['latitude'], v['longitude'])):
             pick[m] = v
 
     def track(m):
@@ -432,7 +436,7 @@ def candidates(bw: str, watch: dict, skip: set, now: datetime) -> list:
                      'course': v.get('courseOverGround')}}
         jump = position_jump(pts, now - timedelta(hours=LOOKBACK_H), now)
         still = (v.get('speedOverGround') or 0) < STILL_KN and not waters.contains(Point(v['longitude'], v['latitude']))
-        out.append((0 if jump else 1 if still else 2 if m in sanctioned else 3, ship, pts, jump))
+        out.append((0 if jump or m in not_heard else 1 if still else 2 if m in sanctioned else 3, ship, pts, jump))
     return out
 
 

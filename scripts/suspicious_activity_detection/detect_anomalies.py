@@ -28,7 +28,7 @@ from pathlib import Path
 import requests
 
 sys.path.insert(0, str(Path(__file__).parent.parent.parent))
-from src import barentswatch, cases as case_store, infra_watch, zones
+from src import barentswatch, cases as case_store, infra_watch, radio, zones
 from src.ais_ship_types import get_ship_type
 from src.mmsi_country_reference import MMSI_COUNTRY_MAP
 from src.watchlist import CHECKED, identity, load_shadow_fleet, shadow_fleet_meta, watch_label
@@ -377,6 +377,10 @@ def main() -> int:
     now = datetime.now(timezone.utc)
     token = barentswatch.get_token()
     latest = barentswatch.fetch_latest(token)
+    try:                                   # not heard where it claims to be (src/radio.py); shadow mode: log and radar queue only
+        radio.update(latest, now)
+    except Exception as exc:
+        print(f"  radio check failed: {exc}")
     sanctioned = load_shadow_fleet()
     global SANCTIONED
     SANCTIONED = sanctioned
