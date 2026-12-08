@@ -69,3 +69,47 @@ def identity(tok: str, imo=None, mmsi=None) -> dict | None:
             cur['to'] = max(filter(None, [cur['to'], y1]), default=None)
     order = lambda x: (x['from'] or '9999', x['name'])
     return {'names': sorted(names.values(), key=order), 'owners': sorted(owners.values(), key=order)}
+
+
+def _polygon(bbox: list) -> dict:
+    x0, y0, x1, y1 = bbox
+    return {'type': 'Polygon', 'coordinates': [[[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]]]}
+
+
+def presence(tok: str, bbox: list, start: str, end: str) -> list:
+    """Ships broadcasting AIS inside bbox, per day and per cell of about 1 km (Global Fishing Watch AIS presence,
+    available up to about 96 hours ago). Rows as the API gives them: vessel id, mmsi, shipName, flag, vessel type,
+    date, hours, lat, lon. end is exclusive (YYYY-MM-DD)."""
+    fc = {'type': 'FeatureCollection', 'features': [{'type': 'Feature', 'properties': {}, 'geometry': _polygon(bbox)}]}
+    resp = requests.post(f'{API}/4wings/report', timeout=180,
+                         headers={'Authorization': f'Bearer {tok}', 'Content-Type': 'application/json'},
+                         params={'datasets[0]': 'public-global-presence:latest', 'date-range': f'{start},{end}',
+                                 'group-by': 'VESSEL_ID', 'temporal-resolution': 'DAILY', 'spatial-resolution': 'HIGH',
+                                 'spatial-aggregation': 'false', 'format': 'JSON'},
+                         json={'geojson': fc})
+    if resp.status_code == 422 or resp.status_code == 400:      # the docs show the geojson both as object and as string
+        resp = requests.post(resp.request.url, timeout=180, data=None,
+                             headers={'Authorization': f'Bearer {tok}', 'Content-Type': 'application/json'},
+                             json={'geojson': __import__('json').dumps(fc)})
+    resp.raise_for_status()
+    out = []
+    for e in resp.json().get('entries', []):
+        for rows in (e.values() if isinstance(e, dict) else [e]):
+            out += rows if isinstance(rows, list) else [rows]
+    return out
+
+
+def port_visits(tok: str, bbox: list, start: str, end: str) -> list:
+    """Port visits Global Fishing Watch derived from AIS inside bbox (end exclusive, YYYY-MM-DD)."""
+    out, offset = [], 0
+    while True:
+        resp = requests.post(f'{API}/events', timeout=60, params={'offset': offset, 'limit': 100},
+                             headers={'Authorization': f'Bearer {tok}', 'Content-Type': 'application/json'},
+                             json={'datasets': ['public-global-port-visits-events:latest'], 'startDate': start,
+                                   'endDate': end, 'geometry': _polygon(bbox)})
+        resp.raise_for_status()
+        j = resp.json()
+        out += j.get('entries', [])
+        if not j.get('entries') or len(out) >= (j.get('total') or 0) or j.get('nextOffset') is None:
+            return out
+        offset = j['nextOffset']

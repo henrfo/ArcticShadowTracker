@@ -1,0 +1,32 @@
+name: 'Global Fishing Watch: AIS in an area'
+
+# Started by hand: which ships broadcast AIS in a box, per day, per Global Fishing Watch. The result is a
+# downloadable file of the run (not committed).
+on:
+  workflow_dispatch:
+    inputs:
+      bbox: {description: 'lon0,lat0,lon1,lat1', required: true, default: '32.95,68.86,33.62,69.30'}
+      start: {description: 'YYYY-MM-DD', required: true}
+      end: {description: 'YYYY-MM-DD (exclusive)', required: true}
+
+permissions:
+  contents: read
+
+jobs:
+  query:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - run: pip install requests pyyaml
+      - name: Query
+        env:
+          GFW_TOKEN: ${{ secrets.GFW_TOKEN }}
+          BBOX: ${{ inputs.bbox }}
+          START: ${{ inputs.start }}
+          END: ${{ inputs.end }}
+        run: python scripts/gfw_area.py --bbox "$BBOX" --start "$START" --end "$END" --out gfw_area.json
+      - uses: actions/upload-artifact@v4
+        with: {name: gfw_area, path: gfw_area.json}
