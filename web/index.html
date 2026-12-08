@@ -114,6 +114,7 @@
   #map.replaying #rinset { display:flex; }
   #rzoom { position:absolute; inset:0; width:100%; height:100%; z-index:999; pointer-events:none; display:none; }
   #map.replaying #rzoom { display:block; } #rzoom line { stroke:#eceef0; stroke-opacity:.3; stroke-width:1; }
+  #map.replaying.nopics #rinset, #map.replaying.nopics #rzoom { display:none; }   /* replay without the satellite pictures */
   #rinset .card { background:rgba(24,25,27,.95); border:1px solid var(--line); border-radius:6px; padding:6px; cursor:pointer; }
   #rinset .pic { position:relative; aspect-ratio:1; background:#000; overflow:hidden; }
   #rinset .pic img { width:100%; height:100%; display:block; }
@@ -285,6 +286,7 @@ function arrow(color, course, moving, hollow, speed) {      // a dot, and a line
     html: `<svg width="56" height="56" viewBox="-28 -28 56 56" style="position:absolute;left:-21px;top:-21px;pointer-events:none;overflow:visible;` +
           `filter:drop-shadow(0 0 3px ${color}66);transform:rotate(${Number(course) || 0}deg)">${vec}${dot}</svg>` });
 }
+const picsOn = () => localStorage.getItem('pics') !== 'off';         // satellite pictures in the replay, on unless switched off
 const tracksOn = () => localStorage.getItem('tracks') !== 'off';     // ship tracks on the map, on unless switched off
 function setTracks(on) {
   map.getContainer().classList.toggle('notracks', !on);
@@ -867,9 +869,15 @@ const replay = (() => {
   let cardEvents = [];
   bar.innerHTML = '<button data-a="play">Pause</button><input type="range" min="0" max="1000" value="0"><span class="rt"></span>' +
                   '<select title="Speed"><option value="90">Slow</option><option value="40" selected>Normal</option><option value="15">Fast</option></select>' +
+                  `<button data-a="pics">${picsOn() ? 'Hide pictures' : 'Show pictures'}</button>` +
                   `<button data-a="tracks" data-tracks>${tracksOn() ? 'Hide tracks' : 'Show tracks'}</button><button data-a="close">Close</button>`;
   L.DomEvent.disableClickPropagation(bar); L.DomEvent.disableScrollPropagation(bar);
   bar.querySelector('[data-a=tracks]').onclick = () => setTracks(!tracksOn());
+  const picsBtn = bar.querySelector('[data-a=pics]');
+  const setPics = on => { map.getContainer().classList.toggle('nopics', !on); on ? localStorage.removeItem('pics') : localStorage.setItem('pics', 'off');
+                          picsBtn.textContent = on ? 'Hide pictures' : 'Show pictures'; };
+  picsBtn.onclick = () => setPics(!picsOn());
+  setPics(picsOn());
   const [playBtn, slider, label, speed, closeBtn] = [bar.querySelector('[data-a=play]'), bar.querySelector('input'), bar.querySelector('.rt'),
                                                        bar.querySelector('select'), bar.querySelector('[data-a=close]')];
   let ships = [], events = [], t0 = 0, t1 = 0, now = 0, playing = false, last = 0, holdUntil = 0, shown = '';
@@ -977,7 +985,7 @@ const replay = (() => {
     const before = now;
     now += dt * (t1 - t0) / (Number(speed.value) * 1000);
     const hit = events.find(e => e.t > before && e.t <= now && e.x.image);
-    if (hit) { now = hit.t; holdUntil = ts + PAUSE_MS; }
+    if (hit && picsOn()) { now = hit.t; holdUntil = ts + PAUSE_MS; }      // stop on a radar image only when pictures are shown
     if (now >= t1) { now = t1; playing = false; playBtn.textContent = 'Play'; }
     draw();
     if (playing) requestAnimationFrame(frame);
