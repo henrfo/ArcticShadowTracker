@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """
-Tell the owner about cases: one GitHub issue per case (you get GitHub's email).
+Tell the owner about findings: one GitHub issue per finding (you get GitHub's email).
+A finding is radar contradicting AIS: no ship at the AIS position, a ship that is not on AIS, or a radar image of a
+ship during its AIS gap. Other cases (log entries on the page) get no issue.
 
     case opened      -> new issue with what, when, where
     radar verdict    -> comment
@@ -76,6 +78,14 @@ def infra_sentence(c: dict) -> str:
     elif in_transit_after:
         s += f"; it then continued at {c['speed_after']:.0f} kn"
     return s
+
+
+def finding(c: dict) -> bool:
+    if c['status'] in ('cleared', 'set_aside'):
+        return False
+    if c.get('kind') in ('position_unconfirmed', 'no_ais'):
+        return True
+    return any(r.get('verdict') == 'found' and (r.get('echo') or {}).get('km_from_expected', 99) <= 5 for r in c.get('radar', []))
 
 
 def link(c: dict) -> str:
@@ -202,6 +212,8 @@ def main() -> int:
     sent = 0
     for c in cases:
         n = c['notified']
+        if not n['opened'] and not finding(c):
+            continue                    # a log entry; it gets an issue only if radar later makes it a finding
         if not n['opened']:
             heading, body = opened_text(c)
             c['issue'] = int(gh('issue', 'create', '--title', heading, '--body', body).rsplit('/', 1)[-1])

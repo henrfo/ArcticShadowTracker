@@ -40,10 +40,10 @@
 <h1>Method</h1>
 <div class="meta">Distances in nautical miles (nm), times in UTC</div>
 
-<p>Arctic Shadow Tracker follows shadow-fleet, Russian and Chinese ships in Norwegian waters and tests what their AIS
-transmissions claim: that they are transmitting, where they are, what they do over subsea infrastructure, and who they
-are. A claim that does not hold up opens a case with its evidence. This page states the rules, thresholds and limits
-behind every case.</p>
+<p>Arctic Shadow Tracker compares Sentinel-1 radar images with AIS in Norwegian and Barents waters. Two kinds of
+mismatch are published as findings, with the images: radar shows no ship where a ship's AIS says it is, and radar shows a
+ship that is not on AIS. Weaker signals (AIS gaps without a radar image, slowdowns over subsea infrastructure, identity
+errors) go in the log. This page states the rules, thresholds and limits behind each.</p>
 
 <h2>Which ships</h2>
 <table>
@@ -155,8 +155,17 @@ two such passes open a case. Radar does not show whose ship it is.</p>
       missing echo is weaker evidence than a present one.</li>
   <li>AIS can be spoofed. Positions are treated as claims to test, not facts.</li>
   <li>Sanctions lists differ between jurisdictions and change. A ship is listed here if any source on OpenSanctions lists it.</li>
-  <li>Ships without AIS that were never matched to a gap are outside the scope of this method.</li>
+  <li>Ships without AIS are searched for in two areas only, the Bear Island fishing ground and the Varanger approaches.
+      Radar does not show whose ship it is.</li>
 </ul>
+
+<h2 id="data">Data</h2>
+<p>Ships on AIS in the area now, and every finding and log entry, rebuilt with every AIS run:
+<a href="ships.csv">ships.csv</a> · <a href="ships.geojson">ships.geojson</a> · <a href="cases.csv">cases.csv</a> ·
+<a href="cases.geojson">cases.geojson</a>. Radar pictures:
+<a href="https://github.com/henrfo/ArcticShadowTracker/tree/radar-images">radar-images</a>.</p>
+<p class="note">AIS-derived fields: NLOD (BarentsWatch, Norwegian Coastal Administration). Sanctions fields: CC BY-NC 4.0
+(OpenSanctions), non-commercial use only. Satellite: contains modified Copernicus Sentinel data 2026.</p>
 
 <h2>Corrections</h2>
 <table>
@@ -168,7 +177,7 @@ two such passes open a case. Radar does not show whose ship it is.</p>
       <td>Set aside: it would not qualify under the coverage rule.</td></tr>
 </table>
 </main>
-<footer>Arctic Shadow Tracker · Independent project, not affiliated with any government or organisation ·
-  <a href="https://github.com/henrfo/ArcticShadowTracker">Source</a></footer>
+<footer>Arctic Shadow Tracker ·  · <a href="https://github.com/henrfo/ArcticShadowTracker">Source</a> ·
+  <a href="https://github.com/henrfo/ArcticShadowTracker/issues/new">Contact</a></footer>
 </body>
 </html>

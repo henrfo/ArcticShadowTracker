@@ -6,7 +6,11 @@ Found by the sea scan (scripts/scan.py): on 2026-12-04 and 2026-12-07 an object 
 coast guard ship KV BARENTSHAV. Every radar pass along that ship's AIS track then showed it on six passes in a row.
 
     python scripts/beside.py --ship 259317000 --since 2026-11-28 [--write]   # every pass since a date; opens a case
-    python scripts/beside.py --follow                                        # new passes for open cases (radar job)
+    python scripts/beside.py --follow           # radar job: new passes for open cases, then ships the sea scan queued
+
+The sea scan (scripts/scan.py --job) queues a ship on AIS when an object without AIS lies 0.6 to 2.7 nm from it
+(data/beside_queue.json). Each run looks along up to QUEUE_PER_RUN queued ships' tracks, QUEUE_LOOKBACK_DAYS back,
+and opens a case when the other ship is there on two passes or more. Nobody needs to run anything by hand.
 
 For each pass over the AIS ship: a box BOX_KM across at 10 m, both radar channels. An object counts as another
 ship when it is NEAR_KM to FAR_KM from the AIS position, shows in both channels (VH and VV well above the sea) and
@@ -40,6 +44,13 @@ OTHER_AIS_KM = 1.0           # an AIS ship this close to the object explains it
 PICTURE_KM = 4.4
 FOLLOW_DAYS = 10
 ALONE_TO_END = 3             # passes in a row without the other ship
+QUEUE = BASE / 'data' / 'beside_queue.json'
+QUEUE_PER_RUN = 2
+QUEUE_LOOKBACK_DAYS = 4
+QUEUE_PASSES = 8             # at most this many passes per queued ship (about 3 satellite units each)
+RECHECK_DAYS = 3             # a ship looked at is not looked at again for this long, even if queued again
+QUEUE_KEEP_DAYS = 14
+MONTH_UNITS = 8500           # stop when the month's satellite quota (data/units.json) reaches this
 
 
 def download(cop: str, bbox: list, time_iso: str) -> np.ndarray:
@@ -130,14 +141,14 @@ def look(cop: str, bw: str, mmsi: str, t: datetime, pts: list, stamp: str) -> di
     return check
 
 
-def checks_since(cop: str, bw: str, mmsi: str, since: datetime, now: datetime, have: list) -> list:
+def checks_since(cop: str, bw: str, mmsi: str, since: datetime, now: datetime, have: list, budget: int = 99) -> list:
     pts = sorted(barentswatch.fetch_track(bw, mmsi, vw.iso(since - timedelta(hours=1)), vw.iso(now)), key=lambda p: p['msgtime'])
     pts = [p for p in pts if p.get('latitude') is not None]
     done = [vw.parse(c['time']) for c in have]
     out = []
-    for p in vw.passes_along(cop, pts, since, now):
+    for p in reversed(vw.passes_along(cop, pts, since, now)):        # newest first, so the budget keeps the recent ones
         t = vw.parse(p['time'])
-        if any(abs((t - d).total_seconds()) < 120 for d in done):
+        if len(out) >= budget or any(abs((t - d).total_seconds()) < 120 for d in done):
             continue
         pos = vw.ais_position(bw, mmsi, t, pts)
         x0, y0, x1, y1 = p['bbox']
@@ -154,7 +165,7 @@ def checks_since(cop: str, bw: str, mmsi: str, since: datetime, now: datetime, h
         done.append(t)
         print(f"  {r['time']} {r['ship']['lat']:.3f} {r['ship']['lon']:.3f} -> {r['result']}"
               + (f", {r['other']['km']} km at {r['other']['bearing']:03d} deg, {r['other']['length_m']} m" if r['result'] == 'beside' else ''))
-    return out
+    return sorted(out, key=lambda c: c['time'])
 
 
 def update(case: dict) -> None:
@@ -168,6 +179,59 @@ def update(case: dict) -> None:
         case['ended'] = case['checks'][-ALONE_TO_END]['time']
 
 
+def open_case(cases: list, ship: dict, checks: list) -> dict:
+    """A case for the ship not on AIS beside `ship`, or the existing one, with these checks."""
+    mmsi = ship['mmsi']
+    case = next((c for c in cases if c.get('kind') == 'no_ais' and (c.get('beside') or {}).get('mmsi') == str(mmsi)), None)
+    seen = [c for c in checks if c['result'] == 'beside']
+    if case is None:
+        case = {'id': f"noais-{mmsi}-{seen[0]['time'][:16].replace('-', '').replace(':', '')}", 'kind': 'no_ais',
+                'name': 'Unidentified ship', 'mmsi': None, 'imo': None, 'watch': 'other', 'country': None,
+                'ship_type': None, 'length_m': None, 'destination': None, 'sanction_sources': None,
+                'beside': {'mmsi': str(mmsi), 'name': ' '.join(ship['name'].split())},
+                'near': None, 'status': 'noted', 'back': None, 'moved_km': None, 'heard_nearby': None, 'zone': None,
+                'radar': [], 'issue': None, 'notified': {'opened': False, 'radar': 0, 'closed': False}}
+        cases.append(case)
+    case['checks'] = sorted({c['time']: c for c in case.get('checks', []) + checks}.values(), key=lambda c: c['time'])
+    update(case)
+    return case
+
+
+def from_queue(cases: list, cop: str, bw: str, now: datetime) -> int:
+    """Look along the tracks of ships the sea scan queued. Returns how many were looked at."""
+    queue = json.loads(QUEUE.read_text()) if QUEUE.exists() else {}
+    looked = 0
+    for mmsi, item in sorted(queue.items(), key=lambda kv: kv[1]['last'], reverse=True):
+        checked = item.get('checked')
+        if checked and (checked >= item['last'] or now - vw.parse(checked) < timedelta(days=RECHECK_DAYS)):
+            continue
+        if any(c.get('kind') == 'no_ais' and (c.get('beside') or {}).get('mmsi') == mmsi for c in cases):
+            item['checked'] = vw.iso(now)                         # already a case: the follow-up takes care of it
+            continue
+        if looked >= QUEUE_PER_RUN:
+            break
+        try:
+            ship = vw.ship_details(bw, mmsi)
+        except SystemExit:
+            item.update(checked=vw.iso(now), result='not on AIS now')
+            continue
+        print(f"{ship['name']} (queued: object without AIS close by at {item['last'][:16]}):")
+        try:
+            checks = checks_since(cop, bw, mmsi, now - timedelta(days=QUEUE_LOOKBACK_DAYS), now, [], budget=QUEUE_PASSES)
+        except Exception as exc:
+            print(f"  failed: {exc}")
+            continue
+        seen = [c for c in checks if c['result'] == 'beside']
+        item.update(checked=vw.iso(now), result=f"another ship beside it on {len(seen)} of {len(checks)} passes")
+        looked += 1
+        if len(seen) >= 2:
+            case = open_case(cases, ship, checks)
+            print(f"  -> case for a ship not on AIS beside {case['beside']['name']}")
+    keep = vw.iso(now - timedelta(days=QUEUE_KEEP_DAYS))
+    QUEUE.write_text(json.dumps({m: i for m, i in queue.items() if i['last'] >= keep}, indent=1, ensure_ascii=False))
+    return looked
+
+
 def create(mmsi: str, since: datetime, write: bool) -> int:
     now = datetime.now(timezone.utc)
     cop, bw = copernicus.get_token(), barentswatch.get_token()
@@ -179,28 +243,27 @@ def create(mmsi: str, since: datetime, write: bool) -> int:
     seen = [c for c in checks if c['result'] == 'beside']
     print(f"{ship['name']}: another ship beside it on {len(seen)} of {len(checks)} passes; {vw.SPENT[0]:.0f} satellite units")
     if write and len(seen) >= 2:
-        if case is None:
-            case = {'id': f"noais-{mmsi}-{seen[0]['time'][:16].replace('-', '').replace(':', '')}", 'kind': 'no_ais',
-                    'name': 'Unidentified ship', 'mmsi': None, 'imo': None, 'watch': 'other', 'country': None,
-                    'ship_type': None, 'length_m': None, 'destination': None, 'sanction_sources': None,
-                    'beside': {'mmsi': str(mmsi), 'name': ' '.join(ship['name'].split())},
-                    'near': None, 'status': 'noted', 'back': None, 'moved_km': None, 'heard_nearby': None, 'zone': None,
-                    'radar': [], 'issue': None, 'notified': {'opened': False, 'radar': 0, 'closed': False}}
-            cases.append(case)
-        case['checks'] = checks
-        update(case)
+        case = open_case(cases, ship, checks)
         case_store.save(cases)
         print(f"case {case.get('ref')} saved")
     return 0
 
 
 def follow() -> int:
+    """Radar job: new passes for open cases, then the queue. Counts the satellite quota in data/units.json."""
     now = datetime.now(timezone.utc)
+    units_path = BASE / 'data' / 'units.json'
+    units = json.loads(units_path.read_text()) if units_path.exists() else {}
+    month = f'{now:%Y-%m}'
+    if units.get(month, 0) >= MONTH_UNITS:
+        print(f"Satellite quota for {month} spent ({units[month]:.0f} units): nothing looked at.")
+        return 0
     cases = case_store.load()
     todo = [c for c in cases if c.get('kind') == 'no_ais' and c.get('beside') and not c.get('ended')
             and now - vw.parse(c['checks'][-1]['time']) < timedelta(days=FOLLOW_DAYS)]
-    if not todo:
-        print("No ship to follow.")
+    queue = json.loads(QUEUE.read_text()) if QUEUE.exists() else {}
+    if not todo and not queue:
+        print("No ship to follow and none queued.")
         return 0
     cop, bw = copernicus.get_token(), barentswatch.get_token()
     for c in todo:
@@ -212,12 +275,11 @@ def follow() -> int:
         if more:
             c['checks'] = sorted(c['checks'] + more, key=lambda x: x['time'])
             update(c)
+    looked = from_queue(cases, cop, bw, now)
     case_store.save(cases)
-    units_path = BASE / 'data' / 'units.json'
-    units = json.loads(units_path.read_text()) if units_path.exists() else {}
-    units[f'{now:%Y-%m}'] = round(units.get(f'{now:%Y-%m}', 0) + vw.SPENT[0], 1)
+    units[month] = round(units.get(month, 0) + vw.SPENT[0], 1)
     units_path.write_text(json.dumps(units, indent=1))
-    print(f"{len(todo)} followed, {vw.SPENT[0]:.0f} satellite units")
+    print(f"{len(todo)} open cases followed, {looked} queued ships looked at, {vw.SPENT[0]:.0f} satellite units")
     return 0
 
 

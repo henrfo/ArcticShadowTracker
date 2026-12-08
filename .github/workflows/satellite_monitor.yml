@@ -49,21 +49,21 @@ jobs:
           BARENTSWATCH_CLIENT_SECRET: ${{ secrets.BARENTSWATCH_CLIENT_SECRET }}
         run: python scripts/verify_watched.py
 
-      - name: Follow ships not on AIS that keep close to a ship on AIS (open cases)
-        continue-on-error: true
-        env:
-          SENTINEL_CLIENT_ID: ${{ secrets.SENTINEL_CLIENT_ID }}
-          SENTINEL_CLIENT_SECRET: ${{ secrets.SENTINEL_CLIENT_SECRET }}
-          BARENTSWATCH_CLIENT_SECRET: ${{ secrets.BARENTSWATCH_CLIENT_SECRET }}
-        run: python scripts/beside.py --follow
-
-      - name: Sea scan trial to 2026-12-22 (ships on radar that are not on AIS, two areas, 80 m)
+      - name: Sea scan (ships on radar that are not on AIS, two areas, 80 m)
         continue-on-error: true
         env:
           SENTINEL_CLIENT_ID: ${{ secrets.SENTINEL_CLIENT_ID }}
           SENTINEL_CLIENT_SECRET: ${{ secrets.SENTINEL_CLIENT_SECRET }}
           BARENTSWATCH_CLIENT_SECRET: ${{ secrets.BARENTSWATCH_CLIENT_SECRET }}
         run: python scripts/scan.py --job
+
+      - name: Follow ships not on AIS that keep close to a ship on AIS (open cases, and ships the sea scan queued)
+        continue-on-error: true
+        env:
+          SENTINEL_CLIENT_ID: ${{ secrets.SENTINEL_CLIENT_ID }}
+          SENTINEL_CLIENT_SECRET: ${{ secrets.SENTINEL_CLIENT_SECRET }}
+          BARENTSWATCH_CLIENT_SECRET: ${{ secrets.BARENTSWATCH_CLIENT_SECRET }}
+        run: python scripts/beside.py --follow
 
       - name: Cross-check southern cases against Danish AIS (published ~3 days later)
         run: python scripts/crosscheck_dk.py
@@ -104,16 +104,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: python scripts/notify.py
 
-      - name: Weekly report (one GitHub issue per week)
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: python scripts/digest.py
-
       - name: Save cases
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data/cases.json data/verified.json data/digest.json data/status.json data/units.json data/detections 2>/dev/null || true
+          git add data/cases.json data/verified.json data/digest.json data/status.json data/units.json data/detections data/beside_queue.json 2>/dev/null || true
           if git diff --staged --quiet; then echo "no changes"; exit 0; fi
           git commit -m "Radar investigation $(date -u '+%Y-%m-%d %H:%M UTC')"
           # Same lines changed by another run meanwhile: keep this run's, then check the files still parse.

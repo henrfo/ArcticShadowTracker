@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Arctic Shadow Tracker</title>
-<meta name="description" content="Shadow-fleet, Russian and Chinese ships in Norwegian waters, through AIS, satellite and sanctions data.">
+<meta name="description" content="Sentinel-1 radar against AIS in Norwegian and Barents waters: ships that are not where they say, and ships that say nothing.">
 <meta property="og:title" content="Arctic Shadow Tracker">
-<meta property="og:description" content="Shadow-fleet, Russian and Chinese ships in Norwegian waters, through AIS, satellite and sanctions data.">
+<meta property="og:description" content="Sentinel-1 radar against AIS in Norwegian and Barents waters: ships that are not where they say, and ships that say nothing.">
 <meta property="og:image" content="https://arcticshadowtracker.eu/og.png">
 <meta property="og:url" content="https://arcticshadowtracker.eu/">
 <meta property="og:type" content="website">
@@ -17,23 +17,26 @@
 <style>
   @font-face { font-family:'Inter'; src:url(fonts/inter-latin-wght.woff2) format('woff2'); font-weight:100 900; font-display:swap; }
   :root { --bg:#121314; --fg:#e4e5e6; --muted:#8a8e93; --line:#25272a; --panel:#18191b;
-          --alert:#e5534b; --ok:#57ab5a; --radar:#6cb6d9;
-          --sanctioned:#e5534b; --russia:#cf8a57; --china:#c4a24c; --shadow_flag_tanker:#9a86c9; --norway_state:#7fa88a; --other:#8a8e93; }
+          --alert:#eceef0; --ok:#9aa0a6; --radar:#9aa0a6;       /* findings: the lightest tone, apart from every category */
+          /* Three categorical hues, the most a map can carry for colour-blind readers too (checked with the dataviz validator,
+             all pairs, on the map and list backgrounds). Shadow fleet lavender and Russian blue: one family, apart in lightness.
+             Chinese sand, warm and opposite them. Norwegian state ships are context: grey. No red or alarm colours. */
+          --sanctioned:#9b8ee0; --shadow_flag_tanker:#9b8ee0; --russia:#2971c6; --china:#c29647; --norway_state:#8a8e93; --other:#8a8e93; }
   * { box-sizing:border-box; }
   body { margin:0; background:var(--bg); color:var(--fg); font:14.5px/1.5 Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
          -webkit-font-smoothing:antialiased; }
-  .week b, .right, .legend .n { font-variant-numeric:tabular-nums; }   /* figures that line up (not dates: Inter widens their hyphens) */
+  .right, .legend .n { font-variant-numeric:tabular-nums; }   /* figures that line up (not dates: Inter widens their hyphens) */
   .row a { color:var(--muted); } .row a:hover { color:var(--fg); }
   header { display:flex; justify-content:space-between; align-items:flex-start; padding:26px 36px 16px; }
   h1 { margin:0; font-size:22px; font-weight:650; letter-spacing:-.01em; }
   h1 a { color:inherit; text-decoration:none; display:flex; align-items:center; gap:12px; }
   .mark { flex:none; }
   .sub { color:var(--muted); margin-top:4px; }
-  nav { display:flex; gap:22px; } nav a { color:var(--muted); cursor:pointer; } nav a:hover { color:var(--fg); }
+  nav { display:flex; gap:22px; } nav a { color:var(--muted); cursor:pointer; text-decoration:none; } nav a:hover { color:var(--fg); }
   main { display:grid; grid-template-columns:var(--side, 440px) 6px 1fr; height:calc(100vh - 98px - 30px); border-top:1px solid var(--line); }
   #bar { height:30px; display:flex; align-items:center; justify-content:space-between; gap:24px; padding:0 16px 0 36px;
          border-top:1px solid var(--line); font-size:12px; color:var(--muted); white-space:nowrap; overflow:hidden; }
-  #bar span + span::before, #bar-right > * + *::before { content:'·'; margin:0 8px; color:#4a4d52; } #bar .stale { color:#d29922; }
+  #bar span + span::before, #bar-right > * + *::before { content:'·'; margin:0 8px; color:#4a4d52; } #bar .stale { color:var(--fg); }
   #bar a { color:var(--muted); cursor:pointer; text-decoration:none; } #bar a:hover { color:var(--fg); }
   #bar-right { overflow:hidden; text-overflow:ellipsis; } #bar-right > * { display:inline; }
   main.collapsed { grid-template-columns:0 6px 1fr; } main.collapsed #list { visibility:hidden; padding:0; }
@@ -75,23 +78,22 @@
     #print { display:block; padding:0 8mm; } #print h1 { font-size:16pt; margin:6mm 0 4mm; }
     #print .ph { font-size:9pt; color:#555; } #print .row { border:none; cursor:auto; box-shadow:none; background:none; }
     #print .line, #print .tl, #print .tl .t, #print .sec, #print .meta, #print .name, #print b { color:#000 !important; }
-    #print .pill { color:#000; border-color:#000; } #print .dot { display:none; } #print .line, #print .tl, #print .sec { margin-left:0; }
+    #print .dot { display:none; } #print .line, #print .tl, #print .sec { margin-left:0; }
     #print .ids a { display:none; }
   }
-  .pill { font-size:11px; font-weight:500; padding:0 6px; border:1px solid; border-radius:3px; margin-left:auto; white-space:nowrap; }
-  .pill.dark { color:var(--alert); border-color:rgba(229,83,75,.45); } .pill.back { color:var(--muted); border-color:#3a3c40; }
-  .pill.lost { color:var(--alert); border-color:#3a3c40; }
   .line { color:var(--muted); font-size:13px; margin-left:17px; }
   .radar { font-size:13px; margin-left:17px; color:var(--muted); }
   .radar.found { color:var(--fg); } .radar.found b { color:var(--alert); }
   .dest { color:var(--muted); font-size:12px; margin-left:auto; max-width:130px; text-align:right; overflow-wrap:anywhere; }
   .empty { color:var(--muted); font-size:14px; padding:14px 0; line-height:1.6; }
-  .week { display:grid; grid-template-columns:repeat(3, 1fr); gap:1px; background:var(--line); margin:20px 0 4px;
-          border:1px solid var(--line); border-radius:6px; overflow:hidden; }
-  .week div { background:var(--bg); padding:10px 12px; }
-  .week b { display:block; font-size:20px; font-weight:600; letter-spacing:-.01em; }
-  .week span { color:var(--muted); font-size:12px; white-space:nowrap; }
-  .week .hot b { color:var(--alert); }
+  .finding { padding:14px 8px 12px; } .finding .name { font-size:15px; }
+  .finding .say { color:var(--fg); margin-top:3px; }
+  .finding .line, .finding .sec, .finding .tl, .finding .shots, .logrow .line, .logrow .sec, .logrow .tl, .logrow .shots { margin-left:0; }
+  .logrow .name { font-weight:500; }
+  .strip { display:grid; grid-template-columns:repeat(6, 1fr); gap:4px; margin-top:10px; max-width:390px; } .row.active .strip { display:none; }
+  .nw { white-space:nowrap; }
+  .shot.whole img { width:100%; height:100%; left:0; top:0; }
+  .work { color:var(--muted); font-size:13px; padding:12px 0 2px; }
   .ship svg { display:block; filter:drop-shadow(0 0 2px #000); }
   .tag { color:var(--fg); font-size:11px; white-space:nowrap; text-shadow:0 0 3px #000, 0 0 3px #000; }
   .legend { background:rgba(24,25,27,.94); border:1px solid var(--line); border-radius:6px; padding:5px 3px; font-size:13px; color:var(--fg); }
@@ -122,13 +124,10 @@
   #list.searching .browse { display:none; }
   .ids { display:none; } .row.active .ids { display:block; } .ids a { color:var(--muted); }
   dialog { background:var(--panel); color:var(--fg); border:1px solid var(--line); border-radius:8px; padding:26px 30px; }
-  #about { max-width:440px; } #archive { width:min(560px, 92vw); max-height:85vh; }
+  #about { max-width:460px; }
   dialog::backdrop { background:rgba(0,0,0,.6); }
   dialog h3 { margin-top:0; } dialog p { color:#cfcfcf; line-height:1.6; } dialog a { color:var(--fg); }
   dialog .small { color:var(--muted); font-size:13px; }
-  dialog h4 { font-size:12px; font-weight:600; letter-spacing:.12em; text-transform:uppercase; color:var(--muted); margin:24px 0 4px; }
-  details.report { border-bottom:1px solid var(--line); padding:10px 0; } details.report summary { cursor:pointer; }
-  details.report div { font-size:14px; color:#cfcfcf; } details.report ul { padding-left:18px; margin:6px 0; }
   dialog button { background:none; border:1px solid var(--line); color:var(--fg); padding:6px 14px; border-radius:4px; cursor:pointer; float:right; }
   @media (max-width: 800px) {
     header { padding:16px 18px; } main { grid-template-columns:1fr; height:auto; }
@@ -140,9 +139,9 @@
 <header>
   <div>
     <h1><a href="./" title="Reload with the latest data"><svg class="mark" width="20" height="20" viewBox="0 0 32 32" aria-hidden="true"><path d="M16 5 L23.5 26 L16 21 L8.5 26 Z" fill="#c9ccd1"/></svg>Arctic Shadow Tracker</a></h1>
-    <div class="sub">Shadow-fleet, Russian and Chinese ships in Norwegian waters, through AIS, satellite and sanctions data.<span id="updated"></span></div>
+    <div class="sub">Sentinel-1 radar against AIS in Norwegian and Barents waters: ships that are not where they say, and ships that say nothing.<span id="updated"></span></div>
   </div>
-  <nav><a id="archive-link">Archive</a><a id="about-link">About</a></nav>
+  <nav><a href="methodology.html">Method</a><a id="about-link">About</a></nav>
 </header>
 <main id="main">
   <div id="list"></div>
@@ -151,30 +150,19 @@
 </main>
 
 <footer id="bar"><div id="sources"></div>
-  <div id="bar-right"><a href="methodology.html">Method</a><a id="data-link">Data</a><a href="https://github.com/henrfo/ArcticShadowTracker">Source</a><a href="https://github.com/henrfo/ArcticShadowTracker/issues/new">Contact</a><span>Independent; not affiliated with any government</span></div></footer>
+  <div id="bar-right"><a href="methodology.html">Method</a><a href="methodology.html#data">Data</a><a href="https://github.com/henrfo/ArcticShadowTracker">Source</a><a href="https://github.com/henrfo/ArcticShadowTracker/issues/new">Contact</a></div></footer>
 
 <dialog id="about">
   <button onclick="this.closest('dialog').close()">Close</button>
   <h3>About</h3>
-  <p>Arctic Shadow Tracker follows shadow-fleet, Russian and Chinese ships in Norwegian waters, and checks what their
-     AIS says against satellite images and the sanctions record. What doesn't hold up becomes a case.</p>
+  <p>Arctic Shadow Tracker compares Sentinel-1 radar images with AIS in Norwegian and Barents waters. When radar does not
+     find a ship where its AIS says it is, or finds a ship that is not on AIS, that is published as a finding, with the
+     images. Weaker signals, such as a slowdown over a cable or a wrong IMO number, go in the log.</p>
   <p class="small">Data: AIS from <a href="https://www.barentswatch.no/">BarentsWatch</a> (NLOD) and the Danish
-     Maritime Authority; sanctions from <a href="https://www.opensanctions.org/">OpenSanctions</a> (CC BY-NC 4.0);
-     satellite images from Copernicus Sentinel-1.</p>
-  <p><a href="methodology.html">Method</a> · <a href="https://github.com/henrfo/ArcticShadowTracker">Source on GitHub</a><br>Made by .</p>
-</dialog>
-
-<dialog id="archive">
-  <button onclick="this.closest('dialog').close()">Close</button>
-  <h3>Archive</h3>
-  <h4>Weekly reports</h4><div id="reports"></div>
-  <h4>Earlier and closed cases</h4><div id="past"></div>
-  <h4 id="data">Data</h4>
-  <p class="small">Ships in the area now, and all cases, updated with every AIS run:
-     <a href="ships.csv">ships.csv</a> · <a href="ships.geojson">ships.geojson</a> ·
-     <a href="cases.csv">cases.csv</a> · <a href="cases.geojson">cases.geojson</a>.
-     AIS-derived fields: NLOD (BarentsWatch). Sanctions fields: CC BY-NC 4.0 (OpenSanctions), non-commercial use only.
-     <a href="methodology.html">Method</a>.</p>
+     Maritime Authority; satellite images from Copernicus Sentinel-1; sanctions from
+     <a href="https://www.opensanctions.org/">OpenSanctions</a> (CC BY-NC 4.0).</p>
+  <p><a href="methodology.html">Method</a> · <a href="https://github.com/henrfo/ArcticShadowTracker">Source</a> ·
+     <a href="https://github.com/henrfo/ArcticShadowTracker/issues/new">Contact</a><br>Made by .</p>
 </dialog>
 
 <script>
@@ -182,9 +170,10 @@ const IMAGES = location.hostname === 'localhost' ? 'radar/'   // local preview
                                                   : 'https://raw.githubusercontent.com/henrfo/ArcticShadowTracker/radar-images/';
 const LABEL = { sanctioned: 'Sanctioned', russia: 'Russian', china: 'Chinese', shadow_flag_tanker: 'Shadow-flag tanker',
                 norway_state: 'Norwegian military/police' };
-const GROUP = { sanctioned: 'Sanctioned ships', shadow_flag_tanker: 'Shadow-flag tankers', russia: 'Russian ships',
+const GROUP = { sanctioned: 'Sanctioned ships and shadow-flag tankers', russia: 'Russian ships',
                 china: 'Chinese ships', norway_state: 'Norwegian military and police' };
-const ORDER = ['sanctioned', 'shadow_flag_tanker', 'russia', 'china', 'norway_state'];
+const ORDER = ['sanctioned', 'russia', 'china', 'norway_state'];
+const groupOf = s => s.watch === 'shadow_flag_tanker' ? 'sanctioned' : s.watch;     // one colour: the shadow fleet
 const typeName = s => { const t = (s.ship_type || '').split(',')[0]; return t.startsWith('Reserved') ? 'type not given' : t.replace('Military ops', 'Military'); };
 const SOURCES = { us_: 'US', eu_: 'EU', gb_: 'UK', ua_: 'Ukraine', ch_: 'Switzerland', ca_: 'Canada' };
 const css = v => getComputedStyle(document.documentElement).getPropertyValue('--' + v).trim();
@@ -233,7 +222,6 @@ const shipsLayer = L.layerGroup().addTo(map);
 const evidence = L.layerGroup().addTo(map);      // what's shown for the selected case
 let active = null, UPDATED = null, SHIPS = [], SEEN = {}, GROUPS = {};
 const HIDDEN = new Set(JSON.parse(localStorage.getItem('hidden') || '[]'));   // categories switched off in the key
-const RECENT_DAYS = 14;                                                        // older cases go to the archive
 
 function arrow(color, course, moving) {
   const shape = moving ? `<path d="M0,-8 L5.5,7 L0,3.5 L-5.5,7 Z" fill="${color}" stroke="#111"/>` : `<circle r="4.5" fill="${color}" stroke="#111"/>`;
@@ -421,16 +409,37 @@ function timeline(c) {          // [time or null, observation], in order
   return t;
 }
 
-function caseRow(c) {
-  const r = el('div', 'row case');
+// A finding: radar contradicts AIS (no ship where AIS says, or a ship that is not on AIS). Everything else is the log.
+const isFinding = c => !['cleared', 'set_aside'].includes(c.status) && (c.kind === 'position_unconfirmed' || c.kind === 'no_ais' ||
+  (c.radar || []).some(x => x.verdict === 'found' && x.echo && x.echo.km_from_expected <= 5));
+const lastSeen = c => [c.since, ...(c.satellite_checks || []).map(x => x.time), ...(c.checks || []).filter(x => x.result === 'beside').map(x => x.time),
+                       ...(c.radar || []).map(x => x.time)].sort().pop();
+
+function strip(c) {             // the newest radar pictures, on the closed finding
+  const s = el('div', 'strip');
+  let shots;
+  if (c.kind === 'position_unconfirmed') {
+    const imgs = c.satellite_checks.filter(x => x.image), seen = imgs.filter(x => x.verdict === 'confirmed').slice(-1);
+    shots = [...seen, ...imgs.filter(x => x.verdict === 'not_found').slice(-(6 - seen.length))].map(x => [x, true, false]);
+  } else if (c.kind === 'no_ais') shots = c.checks.filter(x => x.image).slice(-6).map(x => [x, false, true]);
+  else shots = (c.radar || []).filter(x => x.image).slice(-6).map(x => [x, false, false]);
+  shots.forEach(([x, ring, whole]) => {
+    const d = el('div', 'shot' + (whole ? ' whole' : '')), im = el('img');
+    im.src = IMAGES + x.image; im.loading = 'lazy'; im.alt = ''; im.title = utc(x.time);
+    d.appendChild(im); if (ring) d.appendChild(el('i')); s.appendChild(d);
+  });
+  return s;
+}
+
+function caseRow(c, mode = 'log') {
+  const r = el('div', 'row case ' + (mode === 'finding' ? 'finding' : 'logrow'));
   const head = el('div', 'head');
-  const dot = el('span', 'dot'); dot.style.background = css(c.watch);
-  const pill = c.status === 'cleared' ? ['back', 'cleared'] : c.status === 'set_aside' ? ['back', 'set aside']
-             : c.kind === 'over_infrastructure' ? ['dark', 'infrastructure'] : c.kind === 'identity' ? ['dark', 'identity']
-             : c.kind === 'position_unconfirmed' ? ['dark', 'position'] : c.kind === 'no_ais' ? ['dark', 'not on AIS']
-             : [c.status === 'back' ? 'back' : 'dark', 'AIS gap'];
-  head.append(dot, el('span', 'name', c.name), el('span', 'meta', c.ref || ''), el('span', 'pill ' + pill[0], pill[1]));
-  r.append(head, el('div', 'line', summary(c)));
+  head.append(el('span', 'name', c.name), el('span', 'meta', c.ref || ''));
+  if (mode === 'finding') {
+    const say = el('div', 'say'); say.innerHTML = esc(summary(c)).replace(/\d{4}-\d{2}-\d{2}/g, d => `<span class="nw">${d}</span>`);
+    r.append(head, say, strip(c));
+  }
+  else r.append(head, el('div', 'line', summary(c) + (c.status === 'cleared' ? ' · cleared' : c.status === 'set_aside' ? ' · set aside' : '')));
   const more = el('div', 'more');
   const sec = t => more.appendChild(el('div', 'sec', t));
   sec('Vessel');
@@ -487,7 +496,7 @@ function caseRow(c) {
 function printCase(c, r) {      // the record alone, on paper or as PDF
   const p = $('print'), copy = r.cloneNode(true);
   copy.classList.add('active');
-  copy.querySelectorAll('.head .name, .head .meta').forEach(e => e.remove());          // the title says it
+  copy.querySelectorAll('.head .name, .head .meta, .strip').forEach(e => e.remove());  // the title says it
   copy.querySelectorAll('.ids').forEach(d => { d.textContent = d.textContent.replace(/ · Copy link.*$/, ''); });
   p.replaceChildren(el('div', 'ph', `Arctic Shadow Tracker · Case ${c.ref} · printed ${utc(new Date())}`),
                     el('h1', null, `${c.ref}  ${c.name}`), copy,
@@ -535,7 +544,7 @@ function shipRow(s, marker, v) {
   r.appendChild(more);
   r.dataset.mmsi = s.mmsi;
   r.dataset.search = [s.name, s.mmsi, s.imo, ...(id.known_as || [])].join(' ').toUpperCase();
-  r.onclick = () => { showGroup(s.watch); history.replaceState(null, '', '#ship=' + s.mmsi); activate(r, () => {        // its whole track, with where it was 7 days (or first heard) ago
+  r.onclick = () => { showGroup(groupOf(s)); history.replaceState(null, '', '#ship=' + s.mmsi); activate(r, () => {        // its whole track, with where it was 7 days (or first heard) ago
     drawTrack(s, css(s.watch), evidence, true);
     const all = (s.history || []).concat(s.track || []), first = all[0];
     if (first && first[2] != null) tag([first[0], first[1]], utc(new Date(UPDATED - first[2] * 60e3)), css(s.watch)).addTo(evidence);
@@ -545,11 +554,42 @@ function shipRow(s, marker, v) {
   return r;
 }
 
-function render(watch, cases, verified, seen, digest, status) {
+function workLine(verified) {   // what was checked, so that no finding means something
+  const since = new Date(Date.now() - 48 * 3600e3).toISOString().slice(0, 19);
+  let n = 0, ok = 0;
+  Object.values(verified).forEach(v => {
+    const c = (v.checks || []).filter(x => x.verdict !== 'no_coverage' && x.time >= since).pop();
+    if (c) { n++; if (c.verdict === 'confirmed') ok++; }
+  });
+  return el('div', 'work browse', !n ? 'No ship compared with radar images in the last 48 h.'
+    : `Last 48 h: ${n} ship${n === 1 ? '' : 's'} of 100 m or more compared with radar images; ` +
+      (ok === n ? `all at their AIS position.` : `${ok} at their AIS position, ${n - ok} not.`));
+}
+
+function render(watch, cases, verified, seen, status) {
   UPDATED = new Date(watch.updated); SHIPS = watch.ships; SEEN = seen;
   statusBar(watch, status, verified);
   $('updated').textContent = ` Updated ${utc(watch.updated)}.`;
   const list = $('list');
+  const findings = cases.filter(isFinding).sort((a, b) => lastSeen(b).localeCompare(lastSeen(a)));
+  const fsec = el('div'); fsec.id = 'findings';
+  fsec.appendChild(el('h2', null, 'Findings'));
+  if (!findings.length) fsec.appendChild(el('div', 'empty browse', 'No open finding.'));
+  findings.forEach(c => {
+    const row = caseRow(c, 'finding'); fsec.appendChild(row);
+    L.circleMarker([c.last.lat, c.last.lon], { radius: 9, color: css('alert'), weight: 1.5, fill: false }).addTo(shipsLayer)
+      .bindTooltip(`${c.ref} · ${c.name}`, { direction: 'top', offset: [0, -8] })
+      .on('click', e => { L.DomEvent.stopPropagation(e); row.click(); row.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); });
+  });
+  fsec.appendChild(workLine(verified));
+  list.appendChild(fsec);
+
+  const lsec = el('div'); lsec.id = 'log';
+  lsec.appendChild(el('h2', null, 'Log'));
+  cases.filter(c => !isFinding(c)).sort((a, b) => b.since.localeCompare(a.since)).forEach(c => lsec.appendChild(caseRow(c, 'log')));
+  list.appendChild(lsec);
+
+  list.appendChild(el('h2', null, 'Ships on AIS now'));
   const box0 = el('div'); box0.id = 'search';
   const q = el('input'); q.id = 'q'; q.type = 'search'; q.placeholder = 'Search ship name, IMO or MMSI'; q.autocomplete = 'off';
   q.oninput = search;
@@ -557,39 +597,9 @@ function render(watch, cases, verified, seen, digest, status) {
   box0.appendChild(q); list.appendChild(box0);
   const away = el('div'); away.id = 'away'; list.appendChild(away);      // search hits that are not here now
 
-  // the last 7 days in numbers
-  const weekAgo = new Date(Date.now() - 7 * 864e5).toISOString();
-  const seenWeek = Object.values(seen).filter(r => r.last >= weekAgo);
-  const confirmed = Object.entries(verified).filter(([, v]) => (v.watch || 'sanctioned') === 'sanctioned' &&       // other large ships are checked too
-    v.checks.some(c => c.verdict === 'confirmed' && c.time >= weekAgo)).length;
-  const events = cases.filter(c => c.status !== 'cleared' && !c.backtest && c.since >= weekAgo);
-  const n = k => events.filter(c => (c.kind || 'dark_coastal') === k || (k === 'dark' && /^dark/.test(c.kind || 'dark_coastal'))).length;
-  const box = el('div', 'week');
-  [[seenWeek.filter(r => r.watch === 'sanctioned').length, 'sanctioned ships'], [confirmed, 'satellite-confirmed'],
-   [seenWeek.filter(r => r.watch === 'russia' || r.watch === 'china').length, 'Russian / Chinese'],
-   [n('dark'), 'AIS gaps'], [n('over_infrastructure'), 'infrastructure'],
-   [n('position_unconfirmed') + n('identity'), 'position / identity']].forEach(([v, label], i) => {
-    const d = el('div', i >= 3 && v ? 'hot' : null); d.append(el('b', null, String(v)), el('span', null, label)); box.appendChild(d);
-  });
-  const browse = el('div', 'browse');
-  browse.append(el('h2', null, 'Last 7 days off Norway'), box);
-  list.appendChild(browse);
-
-  const cutoff = new Date(Date.now() - RECENT_DAYS * 864e5).toISOString();
-  const isRecent = c => !['cleared', 'set_aside'].includes(c.status) && new Date(c.since).toISOString() >= cutoff;
-  const past = cases.filter(c => !isRecent(c));
-  cases = cases.filter(isRecent);
-  const sec = el('div'); sec.id = 'casesec';
-  sec.appendChild(el('h2', null, `Cases, last ${RECENT_DAYS} days (${cases.length})`));
-  if (!cases.length) sec.appendChild(el('div', 'empty browse', `No case in the last ${RECENT_DAYS} days.` +
-    (past.length ? ' Earlier and closed cases are in the Archive.' : '')));
-  cases.forEach(c => sec.appendChild(caseRow(c)));
-  list.appendChild(sec);
-  archive(past, digest);
-
   const groups = GROUPS;        // one map layer and one list section per category
   ORDER.forEach((g, rank) => {
-    const ships = watch.ships.filter(s => s.watch === g);
+    const ships = watch.ships.filter(s => groupOf(s) === g);
     if (!ships.length) return;
     const layer = L.layerGroup(), section = el('div');
     section.appendChild(el('h2', null, `${GROUP[g]} (${ships.length})`));
@@ -598,7 +608,7 @@ function render(watch, cases, verified, seen, digest, status) {
       drawTrack(s, color, layer);
       const m = L.marker([s.last.lat, s.last.lon], { icon: arrow(color, s.last.course, (s.last.speed || 0) >= 1),
                                                      zIndexOffset: (ORDER.length - rank) * 1000 }).addTo(layer);
-      const tip = el('div'); tip.append(el('b', null, s.name), el('br'), el('span', null, `${LABEL[g]} · ${typeName(s)} · ${s.country} flag`));
+      const tip = el('div'); tip.append(el('b', null, s.name), el('br'), el('span', null, `${LABEL[s.watch]} · ${typeName(s)} · ${s.country} flag`));
       m.bindTooltip(tip, { direction: 'top', offset: [0, -8] });
       const row = shipRow(s, m, verified[s.mmsi]);
       m.on('click', e => { L.DomEvent.stopPropagation(e); row.click(); row.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); });
@@ -608,8 +618,6 @@ function render(watch, cases, verified, seen, digest, status) {
     groups[g] = { layer, section, n: ships.length };
   });
   legend(groups);
-  cases.filter(c => c.status === 'dark' && !c.kind?.startsWith('over')).forEach(c =>
-    L.circleMarker([c.last.lat, c.last.lon], { radius: 10, color: css('alert'), weight: 2, dashArray: '3 3', fill: false }).addTo(shipsLayer));
   search();
   openLink();
 }
@@ -624,14 +632,14 @@ function statusBar(watch, status, verified) {   // when each source last changed
    status?.danish_ais_latest_day && [`Danish AIS to ${status.danish_ais_latest_day}`, age(status.danish_ais_latest_day) > 24 * 6],
    src.sanctions_list && [`Sanctions list ${src.sanctions_list.slice(0, 10)}, ${src.sanctions_vessels.toLocaleString('en')} vessels`,
                           age(src.sanctions_list) > 24 * 10]].filter(Boolean).forEach(([text, stale]) =>
-    $('sources').appendChild(el('span', stale ? 'stale' : null, text)));
+    $('sources').appendChild(el('span', stale ? 'stale' : null, text + (stale ? ' (late)' : ''))));
 }
 
 function search() {             // filter the list by name (also former names), IMO or MMSI
   const raw = $('q').value.trim(), q = raw.toUpperCase();
   $('list').classList.toggle('searching', !!q);
   document.querySelectorAll('#list .row[data-search]').forEach(r => r.hidden = !!q && !r.dataset.search.includes(q));
-  $('casesec').hidden = !!q && !$('casesec').querySelector('.row:not([hidden])');
+  ['findings', 'log'].forEach(id => { $(id).hidden = !!q && !$(id).querySelector('.row:not([hidden])'); });
   Object.entries(GROUPS).forEach(([g, x]) => x.section.hidden = q ? !x.section.querySelector('.row:not([hidden])') : HIDDEN.has(g));
   const away = $('away'); away.replaceChildren();
   if (q.length < 2) return;
@@ -649,50 +657,15 @@ function search() {             // filter the list by name (also former names), 
 }
 
 function openLink() {           // #case=<id> or #ship=<mmsi>
-  const m = location.hash.match(/^#(case|ship|report)=(.+)$/);
+  const m = location.hash.match(/^#(case|ship)=(.+)$/);
   if (!m) return;
   const v = decodeURIComponent(m[2]);
-  if (m[1] === 'report') {                       // #report=2026-W49: open the archive at that report
-    const d = document.querySelector(`details.report[data-week="${CSS.escape(v)}"]`);
-    if (!d) return;
-    $('archive').showModal(); d.open = true; d.scrollIntoView({ block: 'start' });
-    return;
-  }
   const r = document.querySelector(m[1] === 'case' ? `.row[data-ref="${CSS.escape(v)}"], .row[data-case="${CSS.escape(v)}"]`
                                                      : `#list .row[data-mmsi="${CSS.escape(v)}"]`);
   if (r) { r.click(); r.scrollIntoView({ block: 'center' }); }
   else if (m[1] === 'ship' && SEEN[v]) { $('q').value = SEEN[v].name; search(); }      // left the area: say when it was here
 }
 addEventListener('hashchange', openLink);
-
-function md(text) {             // the weekly report's markdown: **bold**, '- ' lists, links
-  const inline = t => esc(t).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/https:\/\/[^\s<]+/g, u => {
-    const local = u.startsWith('https://arcticshadowtracker.eu/') ? u.slice(u.indexOf('#')) || './' : u;
-    return `<a href="${local}">${local.startsWith('#') ? 'on the map' : u.replace('https://', '')}</a>`; });
-  let html = '', list = false;
-  text.split('\n').forEach(l => {
-    if (l.startsWith('- ')) { if (!list) { html += '<ul>'; list = true; } html += `<li>${inline(l.slice(2))}</li>`; return; }
-    if (list) { html += '</ul>'; list = false; }
-    if (l.trim()) html += `<p>${inline(l)}</p>`;
-  });
-  return html + (list ? '</ul>' : '');
-}
-
-function archive(past, digest) {
-  const reports = $('reports'), pastBox = $('past');
-  (digest?.reports || []).forEach((r, i) => {
-    const d = el('details', 'report'); d.open = i === 0; d.dataset.week = r.week;
-    d.appendChild(el('summary', null, r.title));
-    const body = el('div'); body.innerHTML = md(r.body) +
-      `<p class="small"><a href="#report=${esc(r.week)}">Link to this report</a> · <a href="${esc(r.url)}" target="_blank">On GitHub</a></p>`;
-    body.querySelectorAll('a[href^="#case"]').forEach(a => a.addEventListener('click', () => $('archive').close()));
-    d.appendChild(body); reports.appendChild(d);
-  });
-  if (!reports.children.length) reports.appendChild(el('div', 'empty', 'The first weekly report is posted on Monday.'));
-  past.sort((a, b) => b.since.localeCompare(a.since)).forEach(c => {
-    const r = caseRow(c); r.addEventListener('click', () => $('archive').close()); pastBox.appendChild(r); });
-  if (!past.length) pastBox.appendChild(el('div', 'empty', 'None yet.'));
-}
 
 const SHOW = {};
 function showGroup(g) { if (HIDDEN.has(g)) SHOW[g]?.(); }
@@ -758,16 +731,14 @@ function drawLayers(d) {
 
 const getJSON = url => fetch(url, { cache: 'no-store' }).then(r => r.ok ? r.json() : null).catch(() => null);
 Promise.all([getJSON('watch.json'), getJSON('cases.json'), getJSON('layers.json'), getJSON('verified.json'), getJSON('seen.json'),
-             getJSON('digest.json'), getJSON('status.json')]).then(([watch, cases, layers, verified, seen, digest, status]) => {
+             getJSON('status.json')]).then(([watch, cases, layers, verified, seen, status]) => {
   drawLayers(layers);
   if (!watch) throw new Error('no data');
-  render(watch, cases?.cases || [], verified || {}, seen || {}, digest, status);
+  render(watch, cases?.cases || [], verified || {}, seen || {}, status);
 }).catch(() => { $('list').innerHTML = '<div class="empty">Could not load ship data.</div>'; });
 
 $('about-link').onclick = () => $('about').showModal();
-$('archive-link').onclick = () => $('archive').showModal();
-$('data-link').onclick = () => { $('archive').showModal(); $('data').scrollIntoView({ block: 'start' }); };
-['about', 'archive'].forEach(d => $(d).addEventListener('click', e => { if (e.target === $(d)) $(d).close(); }));   // click outside closes
+$('about').addEventListener('click', e => { if (e.target === $('about')) $('about').close(); });   // click outside closes
 </script>
 <div id="print"></div>
 </body>

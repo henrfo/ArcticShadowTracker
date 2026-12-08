@@ -16,7 +16,7 @@ Measured in reverse as well: of the ships AIS puts inside the image, how many th
 Writes OUT/scan.json and a radar picture of every object left over. Images are kept in OUT/cache, so a
 second run costs no satellite quota.
 
-As a job (the radar workflow runs it until TRIAL_UNTIL):
+As a job (the radar workflow runs it every 3 hours):
 
     python scripts/scan.py --job
 
@@ -48,11 +48,11 @@ from src import barentswatch, copernicus, kystdatahuset, radar, zones  # noqa: E
 
 AREAS = {'bear_island': [14.5, 73.4, 18.5, 74.5],        # fishing ground; north of 74.5 the satellite uses another mode
          'varanger': [26.0, 70.6, 31.8, 73.3]}           # the approaches to the Varanger fjord and the Kola coast
-TRIAL_UNTIL = '2026-12-22'   # the job stops by itself after this day
 JOB_RES_M = 80
 JOB_LOOKBACK_H = 48
-JOB_MIN_COVER = 0.6
+JOB_MIN_COVER = 0.15          # most passes image part of an area; the area actually imaged is stored per pass
 JOB_MONTH_UNITS = 8500       # of Copernicus's 10,000 a month, counted in data/units.json with the position check
+BESIDE_KM = (1.1, 5.0)       # a left-over object this far from a ship on AIS: look along that ship's track (scripts/beside.py)
 TILE_KM = 96                 # Process API limit is 2500 px a side = 100 km at 40 m
 RES_M = 40
 SHIP_MIN_M = 60              # the detector is validated for ships this long (src/radar.py)
@@ -372,13 +372,28 @@ def classify(store: dict) -> None:
             p['left_seen_twice'] = sum(o.get('seen_twice', False) for o in left)
 
 
+def queue_beside(store: dict, store_dir: Path, times: set) -> int:
+    """Ships on AIS with a left-over object close by, in passes added now: <store_dir>/beside_queue.json, for beside.py."""
+    path = store_dir / 'beside_queue.json'
+    queue = json.loads(path.read_text()) if path.exists() else {}
+    for p in store['passes']:
+        if p['time'] not in times:
+            continue
+        for o in p['detections']:
+            n = o.get('near_ais')
+            if (o['kind'] == 'none' and o['ship_sized'] and not o['inside_12nm'] and n and BESIDE_KM[0] <= n['km'] <= BESIDE_KM[1]
+                    and n['gap_min'] <= SURE_FIX_MIN and not any(w in (n.get('name') or '').upper() for w in ('BUOY', 'BOUY'))):
+                item = queue.setdefault(n['mmsi'], {'name': n.get('name'), 'first': p['time'], 'last': p['time']})
+                item['last'] = max(item['last'], p['time'])
+                print(f"  queued {n.get('name') or n['mmsi']}: object without AIS {n['km']} km away at {p['time'][:16]}")
+    path.write_text(json.dumps(queue, indent=1, ensure_ascii=False))
+    return len(queue)
+
+
 def job(store_dir: Path) -> int:
     """Scan every new pass over AREAS and add it to <store_dir>/detections/<month>.json."""
     global RES_M
     now = datetime.now(timezone.utc)
-    if f'{now:%Y-%m-%d}' > TRIAL_UNTIL:
-        print(f"Sea scan trial ended {TRIAL_UNTIL}.")
-        return 0
     month = f'{now:%Y-%m}'
     units_path = store_dir / 'units.json'
     units = json.loads(units_path.read_text()) if units_path.exists() else {}
@@ -392,7 +407,7 @@ def job(store_dir: Path) -> int:
     cop, bw = copernicus.get_token(), barentswatch.get_token()
     tmp = Path(tempfile.mkdtemp())
     (tmp / 'cache').mkdir()
-    used, new = [], 0
+    used, new, added = [], 0, set()
     for area, bbox in AREAS.items():
         coast = Coast(bbox)
         done = [parse(p['time']) for p in store['passes'] if p['area'] == area]
@@ -406,15 +421,22 @@ def job(store_dir: Path) -> int:
             except Exception as exc:
                 print(f"  {area} {p['time']}: failed: {exc}")
                 continue
+            def nearest(o):
+                s = min(r['ships'], key=lambda s: km(o['lat'], o['lon'], s['lat'], s['lon']), default=None)
+                return {'near_ais': {'mmsi': s['mmsi'], 'name': s.get('name'), 'km': round(km(o['lat'], o['lon'], s['lat'], s['lon']), 2),
+                                     'gap_min': s['gap_min']}} if s else {}
+
             store['passes'].append({
                 'area': area, 'time': r['time'], 'orbit': r['orbit'], 'direction': r['direction'], 'cover': r['cover'],
                 'km2': r['km2'], 'km2_outside_12nm': r['km2_outside_12nm'], 'ais_ships': len(r['ships']),
                 'detections': [{k: o[k] for k in ('lat', 'lon', 'length_m', 'peak_db', 'contrast_db', 'inside_12nm')}
-                               | ({'ais': o['ais']} if o.get('ais') else {}) for o in r['objects']]})
+                               | ({'ais': o['ais']} if o.get('ais') else nearest(o)) for o in r['objects']]})
+            added.add(r['time'])
             new += 1
     classify(store)
     store['passes'].sort(key=lambda p: p['time'])
     path.write_text(json.dumps(store, indent=1, ensure_ascii=False))
+    queued = queue_beside(store, store_dir, added)
     units[month] = round(units.get(month, 0) + sum(used), 1)
     units_path.write_text(json.dumps(units, indent=1))
     for p in store['passes'][-new:] if new else []:
@@ -424,7 +446,7 @@ def job(store_dir: Path) -> int:
     total = sum(p['left'] for p in store['passes'])
     print(f"{new} new passes, {sum(used):.0f} satellite units ({units[month]:.0f} this month); "
           f"{len(store['passes'])} passes stored for {month}, {total} left-over objects, "
-          f"{sum(p['left_seen_twice'] for p in store['passes'])} of them seen twice")
+          f"{sum(p['left_seen_twice'] for p in store['passes'])} of them seen twice; {queued} ships queued for the close look")
     return 0
 
 
