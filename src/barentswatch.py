@@ -7,14 +7,16 @@ import requests
 import yaml
 
 BASE_DIR = Path(__file__).parent.parent
-CI_CLIENT_ID = 'REDACTED:ArcticShadowTrackerAIS'
 
 
 def load_credentials() -> dict:
-    """GitHub Actions: BARENTSWATCH_CLIENT_SECRET env var. Locally: config.yaml."""
+    """GitHub Actions: BARENTSWATCH_CLIENT_ID and BARENTSWATCH_CLIENT_SECRET (repository secrets). Locally: config.yaml."""
     secret = os.getenv('BARENTSWATCH_CLIENT_SECRET')
     if secret:
-        return {'client_id': CI_CLIENT_ID, 'client_secret': secret}
+        client_id = os.getenv('BARENTSWATCH_CLIENT_ID')
+        if not client_id:
+            raise RuntimeError("BARENTSWATCH_CLIENT_ID not set")
+        return {'client_id': client_id, 'client_secret': secret}
     config_path = BASE_DIR / 'config.yaml'
     if not config_path.exists():
         raise RuntimeError("No config.yaml found and BARENTSWATCH_CLIENT_SECRET not set")
