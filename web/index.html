@@ -214,6 +214,8 @@ const SHORT = { sanctioned: 'Shadow fleet', russia: 'Russian', china: 'Chinese',
 const groupOf = s => s.watch === 'shadow_flag_tanker' ? 'sanctioned' : s.watch;     // one colour: the shadow fleet
 const typeName = s => { const t = (s.ship_type || '').split(',')[0]; return t.startsWith('Reserved') ? 'type not given' : t.replace('Military ops', 'Military'); };
 const SOURCES = { us_: 'US', eu_: 'EU', gb_: 'UK', ua_: 'Ukraine', ch_: 'Switzerland', ca_: 'Canada' };
+const named = x => { const f = x?.country || x?.flag; return f && f !== 'Unknown' ? `${x.name} (${f})` : x?.name; };    // JASMINE 8 (Panama)
+const besideOf = c => named(SHIPS.find(s => String(s.mmsi) === String(c.beside.mmsi)) || SEEN[c.beside.mmsi] || c.beside);
 const css = v => getComputedStyle(document.documentElement).getPropertyValue('--' + v).trim();
 const $ = id => document.getElementById(id);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
@@ -391,7 +393,7 @@ function summary(c) {           // one line, shown collapsed
   if (c.kind === 'identity') return `Identity discrepancy, ${utc(c.since)}`;
   if (c.kind === 'no_ais') {
     const seen = c.checks.filter(x => x.result === 'beside'), d = seen.map(x => x.other.km);
-    return `Not on AIS. ${nm(Math.min(...d))} to ${nm(Math.max(...d))} from ${c.beside.name} in ${seen.length} radar images, ` +
+    return `Not on AIS. ${nm(Math.min(...d))} to ${nm(Math.max(...d))} from ${besideOf(c)} in ${seen.length} radar images, ` +
            `${utc(seen[0].time).slice(0, 10)} to ${utc(seen.at(-1).time).slice(0, 10)}`;
   }
   return `AIS transmission gap from ${utc(c.since)}` +
@@ -694,9 +696,9 @@ function render(watch, cases, verified, seen, status) {
   findings.forEach(c => {
     const row = caseRow(c, 'finding'); fsec.appendChild(row);
     L.circleMarker([c.last.lat, c.last.lon], { radius: 9, color: css('alert'), weight: 1.5, fill: false, className: 'fring' }).addTo(shipsLayer)
-      .bindTooltip(`${c.ref} · ${c.name}`, { direction: 'top', offset: [0, -8] })
+      .bindTooltip(`${c.ref} · ${named(c)}`, { direction: 'top', offset: [0, -8] })
       .on('click', e => { L.DomEvent.stopPropagation(e); row.click(); row.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); });
-    tag([c.last.lat, c.last.lon], c.kind === 'no_ais' ? 'Ship not on AIS' : c.name, css('alert'), 8, 'stag').addTo(shipsLayer);
+    tag([c.last.lat, c.last.lon], c.kind === 'no_ais' ? 'Ship not on AIS' : named(c), css('alert'), 8, 'stag').addTo(shipsLayer);
   });
   fsec.appendChild(workLine(verified));
   list.appendChild(fsec);
@@ -727,7 +729,7 @@ function render(watch, cases, verified, seen, status) {
                                                      zIndexOffset: (ORDER.length - rank) * 1000 }).addTo(layer);
       const tip = el('div'); tip.append(el('b', null, s.name), el('br'), el('span', null, `${LABEL[s.watch]} · ${typeName(s)} · ${s.country} flag`));
       m.bindTooltip(tip, { direction: 'top', offset: [0, -8] });
-      if (LINKED.has(String(s.mmsi))) tag([s.last.lat, s.last.lon], s.name, css(g), -8, 'stag').addTo(layer);     // named: tied to a finding
+      if (LINKED.has(String(s.mmsi))) tag([s.last.lat, s.last.lon], named(s), css(g), -8, 'stag').addTo(layer);     // named: tied to a finding
       const row = shipRow(s, m, verified[s.mmsi]);
       m.on('click', e => { L.DomEvent.stopPropagation(e); row.click(); row.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); });
       section.appendChild(row);
@@ -843,16 +845,16 @@ const replay = (() => {
       pts.push([new Date(s.last.time).getTime(), s.last.lat, s.last.lon]);
       pts.sort((a, b) => a[0] - b[0]);
       const g = groupOf(s), dot = L.circleMarker([0, 0], { radius: 4, color: '#111', weight: 1, fillColor: css(g), fillOpacity: 1, className: 'rdot' })
-        .bindTooltip(`${s.name} · ${LABEL[s.watch] || ''}`, { direction: 'top', offset: [0, -6] });
-      const label = LINKED.has(String(s.mmsi)) ? tag([0, 0], s.name, css(g)) : null;
+        .bindTooltip(`${named(s)} · ${LABEL[s.watch] || ''}`, { direction: 'top', offset: [0, -6] });
+      const label = LINKED.has(String(s.mmsi)) ? tag([0, 0], named(s), css(g)) : null;
       return { s, g, pts, dot, label, on: false };
     });
     events = [];
     CASES.filter(isFinding).forEach(c => {
       (c.satellite_checks || []).forEach(x => events.push({ c, x, ring: true, t: new Date(x.time).getTime(), lat: x.ais.lat, lon: x.ais.lon,
-        text: x.verdict === 'confirmed' ? `${c.name}: ship at its AIS position` : `${c.name}: no ship at its AIS position` }));
+        text: x.verdict === 'confirmed' ? `${named(c)}: ship at its AIS position` : `${named(c)}: no ship at its AIS position` }));
       (c.checks || []).filter(x => x.result === 'beside').forEach(x => events.push({ c, x, ring: false, t: new Date(x.time).getTime(), lat: x.other.lat, lon: x.other.lon,
-        text: `Not on AIS, ${nm(x.other.km)} from ${c.beside.name}` }));
+        text: `Not on AIS, ${nm(x.other.km)} from ${besideOf(c)}` }));
     });
     events.sort((a, b) => a.t - b.t);
     events.forEach(e => {
