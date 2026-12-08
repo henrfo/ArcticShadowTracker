@@ -549,6 +549,11 @@ function caseRow(c, mode = 'log') {
   more.appendChild(el('div', 'line', c.kind === 'no_ais'
     ? 'Not on AIS.' + (c.radar_length_m ? ` Radar length about ${c.radar_length_m[0]} to ${c.radar_length_m[1]} m.` : '') + ' Radar does not show whose ship it is.'
     : `${typeName(c)}, ${c.country} flag` + (c.watch === 'sanctioned' ? `; ${sanctionedBy(c.sanction_sources)}` : '')));
+  const id = c.gfw;
+  if (id?.names?.length > 1) more.appendChild(el('div', 'line', 'Names and flags: ' + id.names.map(n =>
+    `${n.name} (${n.flag || 'flag unknown'}${n.from ? `, ${n.from}${n.to && n.to !== n.from ? '–' + n.to : ''}` : ''})`).join(', ') + '.'));
+  if (id?.owners?.length) more.appendChild(el('div', 'line', 'Registered owners: ' + id.owners.map(o =>
+    `${o.name}${o.flag ? ` (${o.flag})` : ''}${o.from ? `, ${o.from}${o.to && o.to !== o.from ? '–' + o.to : ''}` : ''}`).join('; ') + '.'));
   sec('Timeline (UTC)');
   timeline(c).forEach(([t, text]) => { const d = el('div', 'tl'); d.append(el('span', 't', t ? utc(t).slice(0, 16) : ''), el('span', null, text)); more.appendChild(d); });
   if (c.kind === 'position_unconfirmed' && c.satellite_checks.some(x => x.image)) {
@@ -584,6 +589,7 @@ function caseRow(c, mode = 'log') {
   const imgs = [...c.radar, ...(c.satellite_checks || []), ...(c.checks || [])].filter(x => x.verdict !== 'no_coverage');
   if (imgs.length) src.push('Satellite: Copernicus Sentinel-1, ' + (imgs.length > 4 ? `${imgs.length} images` : imgs.map(x => utc(x.time).slice(0, 16)).join(', ')));
   if (c.watch === 'sanctioned') src.push('Sanctions: OpenSanctions');
+  if (c.gfw) src.push('Identity: Global Fishing Watch (globalfishingwatch.org)');
   if (c.backtest) src.push('Found by the backtest of the preceding 14 days, run 2026-12-06');
   src.forEach(x => more.appendChild(el('div', 'line', x)));
   const printLink = el('a', null, 'Print'); printLink.href = '#';

@@ -136,6 +136,19 @@ def timeline(c: dict) -> list:
     return sorted(t)
 
 
+def identity_html(c: dict) -> str:
+    g, e = c.get('gfw') or {}, html.escape
+    span = lambda x: f", {x['from']}{'–' + x['to'] if x.get('to') and x['to'] != x['from'] else ''}" if x.get('from') else ''
+    out = ''
+    if len(g.get('names') or []) > 1:
+        out += '<p>Names and flags: ' + ', '.join(f"{e(n['name'])} ({e(n.get('flag') or 'flag unknown')}{span(n)})" for n in g['names']) + '.</p>'
+    if g.get('owners'):
+        out += '<p>Registered owners: ' + '; '.join(f"{e(o['name'])}{' (' + e(o['flag']) + ')' if o.get('flag') else ''}{span(o)}" for o in g['owners']) + '.</p>'
+    if out:
+        out += '<p class="note">Identity: <a href="https://globalfishingwatch.org">Global Fishing Watch</a>, from AIS and public registries.</p>'
+    return out
+
+
 def evidence(c: dict) -> str:
     if c.get('kind') != 'position_unconfirmed':
         return ''
@@ -324,6 +337,7 @@ def page(c: dict, has_preview: bool) -> str:
 <h2>Vessel</h2>
 <div>{e(vessel(c))}</div>
 <div class="meta">{e(ids)}</div>
+{identity_html(c)}
 
 <h2>Timeline (UTC)</h2>
 <table>{rows}</table>

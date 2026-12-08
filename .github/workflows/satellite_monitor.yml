@@ -65,6 +65,12 @@ jobs:
           BARENTSWATCH_CLIENT_SECRET: ${{ secrets.BARENTSWATCH_CLIENT_SECRET }}
         run: python scripts/beside.py --follow
 
+      - name: Ship identity from Global Fishing Watch (findings)
+        continue-on-error: true
+        env:
+          GFW_TOKEN: ${{ secrets.GFW_TOKEN }}
+        run: python scripts/identity.py
+
       - name: Cross-check southern cases against Danish AIS (published ~3 days later)
         run: python scripts/crosscheck_dk.py
 
