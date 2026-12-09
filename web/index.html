@@ -307,12 +307,17 @@ const tag = (latlng, text, color, dy = -8, cls = '') => L.marker(latlng, { inter
   html: `<div class="tag" style="transform:translate(12px,${dy}px);color:${color || ''}">${esc(text)}</div>` }) });
 
 // Labels must not cover each other. Most important first, each takes the first free place around its point (the place
-// it had, if that is still free, so labels do not jump), or is hidden; `blocks` are circles that count as taken.
+// it had, if that is still free, so labels do not jump), or is hidden; `blocks` are circles that count as taken, and
+// so do the boxes on the map (`covers`, CSS selectors). A label that would be cut by the map's edge is hidden too.
 // items: [{ m: label marker, gap: px from the point, order: places to try }]; blocks: [[lat, lon, radius px]].
 const PLACES = ['right', 'left', 'above', 'below'];
-function declutter(items, blocks = []) {
+function declutter(items, blocks = [], covers = '') {
+  const mb = map.getContainer().getBoundingClientRect(), { x: W, y: H } = map.getSize();
   const taken = blocks.map(([lat, lon, r]) => { const c = map.latLngToContainerPoint([lat, lon]); return [c.x - r, c.y - r, c.x + r, c.y + r]; });
+  if (covers) map.getContainer().querySelectorAll(covers).forEach(d => { const r = d.getBoundingClientRect();
+    if (r.width) taken.push([r.left - mb.left, r.top - mb.top, r.right - mb.left, r.bottom - mb.top]); });
   const free = q => !taken.some(t => q[0] < t[2] && q[2] > t[0] && q[1] < t[3] && q[3] > t[1]);
+  const inside = q => q[0] >= 0 && q[1] >= 0 && q[2] <= W && q[3] <= H;
   items.forEach(({ m, gap = 12, order = PLACES }) => {
     const d = m.getElement()?.firstElementChild;
     if (!d) return;
@@ -320,7 +325,8 @@ function declutter(items, blocks = []) {
     const [w, h] = d._size, c = map.latLngToContainerPoint(m.getLatLng());
     const at = { right: [gap, -h / 2], left: [-gap - w, -h / 2], above: [-w / 2, -gap - h], below: [-w / 2, gap] };
     const box = k => [c.x + at[k][0], c.y + at[k][1], c.x + at[k][0] + w, c.y + at[k][1] + h];
-    const place = (d._place ? [d._place, ...order.filter(k => k !== d._place)] : order).find(k => free(box(k)));
+    const tries = d._place ? [d._place, ...order.filter(k => k !== d._place)] : order;
+    const place = tries.find(k => free(box(k)) && inside(box(k)));
     if (place) {
       taken.push(box(place));
       if (place !== d._place) { d.style.transform = `translate(${at[place][0]}px,${at[place][1]}px)`;
@@ -330,7 +336,8 @@ function declutter(items, blocks = []) {
   });
 }
 let STATIC_LABELS = [], STATIC_RINGS = [];      // the map outside the replay: names of findings and of ships tied to them
-const declutterStatic = () => requestAnimationFrame(() => { if (!map.getContainer().classList.contains('replaying')) declutter(STATIC_LABELS, STATIC_RINGS); });
+const declutterStatic = () => requestAnimationFrame(() => { if (!map.getContainer().classList.contains('replaying'))
+  declutter(STATIC_LABELS, STATIC_RINGS, '.legend, .leaflet-control-layers'); });
 map.on('zoomend overlayadd overlayremove', declutterStatic);
 
 // Tracks fade with age: last 2 h strong, to 48 h fainter, to 7 days faintest. Points are [lat, lon, minutes ago].
@@ -1090,10 +1097,10 @@ const replay = (() => {
       if (e.label2) named_.push({ m: e.label2, gap: 10, order: ['left', 'right', 'above', 'below'] });
     });
     ships.filter(x => x.named && x.always).concat(ships.filter(x => x.named && !x.always)).forEach(x => named_.push({ m: x.label, gap: 8 }));
-    declutter(named_, rings);
     const cards = events.filter(e => e.on && e.x.image && now < e.t + HOLD).slice(-2).reverse();     // the newest two pictures
     const key = cards.map(e => e.x.time + e.c.ref).join();
     if (key !== shown) { shown = key; cardEvents = cards; inset.replaceChildren(...cards.map(card)); }
+    declutter(named_, rings, '#rclock, #rinset .card, #replay, .legend');      // after the pictures, which labels must not go under
     lines();
   }
   // Faint lines from the picture's two outer corners to the circle on the map, as a zoom: the picture is that spot.
