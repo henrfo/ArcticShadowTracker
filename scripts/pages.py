@@ -67,8 +67,9 @@ def latest(c: dict) -> str:
 def statement(c: dict) -> str:
     if c.get('kind') == 'position_unconfirmed':
         no = [x for x in c['satellite_checks'] if x['verdict'] == 'not_found']
+        said = silence_words(c.get('radio')).get('statement')
         return (f"No ship at its AIS position in {len(no)} satellite image{'s' if len(no) != 1 else ''}, "
-                f"{no[0]['time'][:10]} to {no[-1]['time'][:10]}")
+                f"{no[0]['time'][:10]} to {no[-1]['time'][:10]}" + (f". {said}" if said else ''))
     if c.get('kind') == 'no_ais':
         seen = [x for x in c['checks'] if x['result'] == 'beside']
         d = [x['other']['km'] for x in seen]
@@ -90,7 +91,8 @@ def state(c: dict) -> str:
                     f"not there in the latest image, {utc(last['time'])}.")
         return f"Ongoing. Latest radar image {utc(last['time'])}."
     if c.get('kind') == 'position_unconfirmed':
-        return f"Ongoing. Latest radar image {utc(latest(c))}: still no ship at its AIS position."
+        again = silence_words(c.get('radio')).get('state')
+        return f"Ongoing. Latest radar image {utc(latest(c))}: still no ship at its AIS position." + (f" {again}" if again else '')
     return f"Ongoing. Latest radar image {utc(latest(c))}."
 
 
@@ -123,6 +125,7 @@ def timeline(c: dict) -> list:
             before = (f"; before it the ship was making {f['speed']:g} kn on course {round(f['course'])}°"
                       if f.get('speed') is not None and f.get('course') is not None else '')
             t.append((j['time'], f"AIS position {nm(j['km'])} from the one {j['minutes']} min earlier, which would take {j['knots']} kn{before}"))
+        t += [tuple(x) for x in silence_words(c.get('radio')).get('timeline', [])]
     elif c.get('kind') == 'no_ais':
         prev = None
         for x in c['checks']:
@@ -200,7 +203,9 @@ def silence_words(r: dict) -> dict:
 def own_ais(c: dict) -> list:
     """What the ship's own AIS shows (scripts/ais_checks.py): who still hears it, and whether its track is computed."""
     r, t, out = c.get('radio') or {}, c.get('track') or {}, []
-    if r.get('not_heard'):
+    if r.get('silences') is not None:
+        out += silence_words(r).get('lines', [])
+    elif r.get('not_heard'):
         o = r['others']
         out.append(f"Norwegian land stations last received its signal {utc(r['last_land'])}. Since then its "
                    f"{r['satellite_since']:,} positions have come only through satellites, while land stations received "

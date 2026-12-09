@@ -412,8 +412,9 @@ function summary(c) {           // one line, shown collapsed
   if (c.kind === 'over_infrastructure') return `${c.types.includes('slowdown') ? 'Slowdown' : 'Loitering'} over ${c.lines.join(' and ')}, ${utc(c.since)}`;
   if (c.kind === 'position_unconfirmed') {
     const no = c.satellite_checks.filter(x => x.verdict === 'not_found');
+    const said = c.radio?.words?.statement;          // written by scripts/ais_checks.py (scripts/pages.py silence_words)
     return `No ship at its AIS position in ${no.length} satellite image${no.length === 1 ? '' : 's'}, ` +
-           `${utc(no[0].time).slice(0, 10)} to ${utc(no.at(-1).time).slice(0, 10)}`;
+           `${utc(no[0].time).slice(0, 10)} to ${utc(no.at(-1).time).slice(0, 10)}` + (said ? `. ${said}` : '');
   }
   if (c.kind === 'identity') return `Identity discrepancy, ${utc(c.since)}`;
   if (c.kind === 'no_ais') {
@@ -449,6 +450,7 @@ function timeline(c) {          // [time or null, observation], in order
     const j = c.ais_jump;
     if (j) t.push([j.time, `AIS position ${nm(j.km)} from the one ${j.minutes} min earlier, which would take ${j.knots} kn` +
                   (j.from?.speed != null && j.from?.course != null ? `; before it the ship was making ${j.from.speed} kn on course ${Math.round(j.from.course)}°` : '')]);
+    t.push(...(c.radio?.words?.timeline || []));
     t.sort((a, b) => a[0] < b[0] ? -1 : 1);
   } else if (c.kind === 'no_ais') {
     c.checks.forEach((x, i) => {
@@ -491,7 +493,8 @@ function stateText(c) {         // ongoing or ended, and what the latest image s
     return last.result !== 'beside' ? `Ongoing. Last seen beside ${c.beside.name} ${utc(seen.time)}; not there in the latest image, ${utc(last.time)}.`
                                     : `Ongoing. Latest radar image ${utc(last.time)}.`;
   }
-  if (c.kind === 'position_unconfirmed') return `Ongoing. Latest radar image ${utc(latestImage(c))}: still no ship at its AIS position.`;
+  if (c.kind === 'position_unconfirmed') return `Ongoing. Latest radar image ${utc(latestImage(c))}: still no ship at its AIS position.` +
+                                                (c.radio?.words?.state ? ` ${c.radio.words.state}` : '');
   return `Ongoing. Latest radar image ${utc(latestImage(c))}.`;
 }
 const range = xs => xs.length ? (Math.min(...xs) === Math.max(...xs) ? `${Math.min(...xs)}` : `${Math.min(...xs)}–${Math.max(...xs)}`) : '';
@@ -512,7 +515,8 @@ function evidenceLine(c) {      // one sentence: why the empty images count
                     `on AIS in the same image (${range(shown.flatMap(x => x.list.map(y => y.km)))} km away).`);
   if (waves.length) parts.push(`Waves ${range(waves)} m.`);
   const own = [], r = c.radio || {}, t = c.track || {}, num = x => x.toLocaleString('en');      // the ship's own AIS (scripts/ais_checks.py)
-  if (r.not_heard) own.push(`Norwegian land stations last received its signal ${utc(r.last_land)}. Since then its ${num(r.satellite_since)} ` +
+  if (r.silences) own.push(...(r.words?.lines || []));
+  else if (r.not_heard) own.push(`Norwegian land stations last received its signal ${utc(r.last_land)}. Since then its ${num(r.satellite_since)} ` +
     `positions have come only through satellites, while land stations received ${num(r.others.land)} positions from ${r.others.ships} other ships ` +
     `near the positions it broadcast.`);
   if (t.generated) own.push(`Since ${t.from.slice(0, 10)} its positions lie a median ${t.jitter_m} m from the line through their neighbours` +
@@ -580,9 +584,9 @@ function caseRow(c, mode = 'log') {
     const say = el('div', 'say'); say.innerHTML = esc(summary(c)).replace(/\d{4}-\d{2}-\d{2}/g, d => `<span class="nw">${d}</span>`);
     r.append(head, say, el('div', 'state', stateText(c)), strip(c));
   }
-  else if (c.status === 'set_aside' && c.set_aside) {          // a correction: say what it was, not what it was first taken for
-    const why = c.set_aside.reason.replace(/^not a ship[:.]?\s*/i, '');
-    r.append(head, el('div', 'line', /^not a ship/i.test(c.set_aside.reason) ? `Set aside, not a ship: ${why}` : `Set aside: ${why}`));
+  else if (c.status === 'set_aside' && c.set_aside) {          // a correction, one line: what it was; the full reason when opened
+    const first = c.set_aside.reason.split(/[:;]|\.\s/)[0].trim().replace(/\.$/, '');
+    r.append(head, el('div', 'line', `Set aside: ${/^[A-Z][a-z]/.test(first) ? first[0].toLowerCase() + first.slice(1) : first}`));
   }
   else r.append(head, el('div', 'line', summary(c) + (c.status === 'cleared' ? ' · cleared' : c.status === 'set_aside' ? ' · set aside' : '')));
   const more = el('div', 'more');
