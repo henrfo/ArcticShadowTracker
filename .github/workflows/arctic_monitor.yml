@@ -70,6 +70,7 @@ jobs:
           cp data/others.json site/ 2>/dev/null || echo "no other ships"
           cp data/jamming.json site/ 2>/dev/null || echo "no GPS interference data"
           cp data/radio.json site/ 2>/dev/null || echo "no radio state yet"     # read back next run (src/radio.py), not committed
+          python scripts/scan.py --echoes site/echoes.json || echo "no sea scan for the page"
           cp web/methodology.html site/
           python scripts/export.py site
           python scripts/pages.py site        # a page per finding, link-preview images, feed.xml

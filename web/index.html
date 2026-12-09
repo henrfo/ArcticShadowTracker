@@ -106,7 +106,8 @@
   #replay button, #replay select { white-space:nowrap; background:none; border:1px solid var(--line); color:var(--fg); border-radius:4px; padding:3px 10px; font:inherit; cursor:pointer; }
   #replay select option { background:var(--panel); }
   #replay input { width:min(380px, 34vw); accent-color:#c9ccd1; } #replay .rt { min-width:150px; white-space:nowrap; font-variant-numeric:tabular-nums; }
-  #map.replaying .leaflet-marker-icon.ship, #map.replaying .fring, #map.replaying .stag { display:none; } #map.replaying .trk { display:none; }   /* replay: each ship draws its track as it goes (.rtrail) */
+  .echo-mark { width:9px; height:9px; box-sizing:border-box; border:1.5px solid var(--alert); transform:rotate(45deg); opacity:.85; }
+  #map.replaying .leaflet-marker-icon.ship, #map.replaying .fring, #map.replaying .stag, #map.replaying .echo { display:none; } #map.replaying .trk { display:none; }   /* replay: each ship draws its track as it goes (.rtrail) */
   #map.notracks .rtrail { display:none; }
   #map.replaying .leaflet-control-layers { display:none; }    /* the radar picture takes that corner */
   .rdot { filter:drop-shadow(0 0 2px #000); }
@@ -277,6 +278,7 @@ map.createPane('infra').style.zIndex = 350;              // under ships and evid
 const shipsLayer = L.layerGroup().addTo(map);
 const evidence = L.layerGroup().addTo(map);      // what's shown for the selected case
 let active = null, UPDATED = null, SHIPS = [], SEEN = {}, GROUPS = {}, CASES = [], LINKED = new Set(), OTHERS = null, LAYERS_CONTROL = null;
+let ECHOES = null;              // the sea scan: ships on radar that are not on AIS (scripts/scan.py --echoes)
 const HIDDEN = new Set(JSON.parse(localStorage.getItem('hidden') || '[]'));   // categories switched off in the key
 
 function arrow(color, course, moving, hollow, speed) {      // a dot, and a line ahead of it: course, longer when faster
@@ -725,9 +727,42 @@ function workLine(verified) {   // what was checked, so that no finding means so
     const c = (v.checks || []).filter(x => x.verdict !== 'no_coverage' && x.time >= since).pop();
     if (c) { n++; if (c.verdict === 'confirmed') ok++; }
   });
-  return el('div', 'work browse', !n ? 'No ship compared with radar images in the last 48 h.'
+  const box = el('div', 'work browse', !n ? 'No ship compared with radar images in the last 48 h.'
     : `Last 48 h: ${n} ship${n === 1 ? '' : 's'} of 100 m or more compared with radar images; ` +
       (ok === n ? `all at their AIS position.` : `${ok} at their AIS position, ${n - ok} not.`));
+  const e = ECHOES;
+  if (e?.passes) box.appendChild(el('div', null, `Sea scan, last ${e.days} days: ${e.passes} radar passes over ` +
+    `${(Math.round(e.km2 / 1000) * 1000).toLocaleString('en')} km² of open sea in ${e.areas} areas; radar found ${e.on_ais} ships that were on AIS ` +
+    `and ${e.echoes.length} that ${e.echoes.length === 1 ? 'was' : 'were'} not.`));
+  return box;
+}
+
+const echoWhat = x => (x.length_m ? `about ${x.length_m} m; ` : '') +
+  (x.near ? `nearest ship on AIS ${nm(x.near.km)} away` : 'no ship on AIS in the image');
+function openEcho(x) {          // a ship not on AIS from the sea scan: its 10 m picture
+  const b = $('vbody'); b.replaceChildren();
+  const big = el('div', 'big'), im = el('img'); im.src = IMAGES + x.image; im.alt = `Radar image ${utc(x.time)}`; big.appendChild(im); b.appendChild(big);
+  const line = (t, cls = 'vl') => b.appendChild(el('div', cls, t));
+  line(`${utc(x.time)} · a ship not on AIS` + (x.length_m ? `, about ${x.length_m} m long` : ''), 'vt');
+  line(`At the centre, ${pos(x.lat, x.lon)}. ` + (x.near ? `Nearest ship on AIS: ${x.near.name || 'MMSI ' + x.near.mmsi}, ${nm(x.near.km)} away.`
+                                                       : 'No ship on AIS in the image.'));
+  if (x.seen_twice) line('Another object not on AIS was within its reach in a pass less than 24 h before or after.');
+  line('Bright in both radar channels at 10 m, as a hull is. Radar does not show whose ship it is.');
+  const src = el('div', 'vl m');
+  const a1 = el('a', null, 'Open in Copernicus Browser'); a1.href = copernicusLink(x.lat, x.lon, x.time); a1.target = '_blank'; a1.rel = 'noopener';
+  const a2 = el('a', null, 'Download picture'); a2.href = IMAGES + x.image; a2.target = '_blank'; a2.rel = 'noopener';
+  src.append('Sentinel-1 · ', a1, ' · ', a2); b.appendChild(src);
+  $('viewer').showModal();
+}
+
+function drawEchoes(d) {         // ships not on AIS from the sea scan; those that are part of a finding are shown with it
+  const list = (d?.echoes || []).filter(x => !x.ref);
+  if (!LAYERS_CONTROL || !d) return;
+  const layer = L.layerGroup(list.map(x => L.marker([x.lat, x.lon], { icon: L.divIcon({ className: 'echo', iconSize: [9, 9], html: '<div class="echo-mark"></div>' }) })
+    .bindTooltip(`<b>Ship not on AIS</b><br>Radar ${esc(utc(x.time))}${x.length_m ? `, about ${x.length_m} m` : ''}`, { direction: 'top', offset: [0, -6] })
+    .on('click', () => openEcho(x))));
+  layer.addTo(map);
+  LAYERS_CONTROL.addOverlay(layer, `Ships not on AIS, radar, ${d.days} days (${list.length})`);
 }
 
 function render(watch, cases, verified, seen, status) {
@@ -938,6 +973,8 @@ const replay = (() => {
           farWhat: a?.kind === 'position_unconfirmed' ? `last on its own track, ${day}` : `AIS went quiet, ${day}` });
       });
     });
+    (ECHOES?.echoes || []).filter(x => !x.ref).forEach(x => events.push({ c: { ref: `echo ${x.time} ${x.lat}` }, x, kind: 'image', ring: false,
+      echo: true, t: new Date(x.time).getTime(), lat: x.lat, lon: x.lon, name: 'Ship not on AIS', what: echoWhat(x) }));
     events.forEach(e => { e.text = e.what ? `${e.name}: ${e.what}` : e.name; });
     events.sort((a, b) => a.t - b.t);
     events.forEach(e => {
@@ -1032,7 +1069,7 @@ const replay = (() => {
     if (e.ring) { const [x0, , x1] = e.x.bbox, boxKm = (x1 - x0) * 111.32 * Math.cos(e.lat * Math.PI / 180), r = el('i');
                   r.style.width = `${3 / boxKm * 100}%`; pic.appendChild(r); }
     const cap = el('div', 'cap'); cap.innerHTML = `<b>${esc(utc(e.x.time))}</b><br>${esc(e.text)}`;
-    d.append(pic, cap); d.title = 'Open the picture'; d.onclick = () => { play(false); openViewer(e.c, e.x); };
+    d.append(pic, cap); d.title = 'Open the picture'; d.onclick = () => { play(false); e.echo ? openEcho(e.x) : openViewer(e.c, e.x); };
     return d;
   }
   function frame(ts) {
@@ -1131,10 +1168,12 @@ function drawLayers(d) {
 
 const getJSON = url => fetch(url, { cache: 'no-store' }).then(r => r.ok ? r.json() : null).catch(() => null);
 Promise.all([getJSON('watch.json'), getJSON('cases.json'), getJSON('layers.json'), getJSON('verified.json'), getJSON('seen.json'),
-             getJSON('status.json'), getJSON('others.json'), getJSON('jamming.json')]).then(([watch, cases, layers, verified, seen, status, others, jamming]) => {
+             getJSON('status.json'), getJSON('others.json'), getJSON('jamming.json'), getJSON('echoes.json')])
+.then(([watch, cases, layers, verified, seen, status, others, jamming, echoes]) => {
   drawLayers(layers);
   drawOthers(others);
   drawJamming(jamming);
+  ECHOES = echoes; drawEchoes(echoes);
   if (!watch) throw new Error('no data');
   render(watch, cases?.cases || [], verified || {}, seen || {}, status);
 }).catch(() => { $('list').innerHTML = '<div class="empty">Could not load ship data.</div>'; });

@@ -86,7 +86,7 @@ DATA_TYPES = {'json': 'application/json', 'geojson': 'application/geo+json', 'cs
 
 
 @app.route('/<any("watch.json", "cases.json", "verified.json", "seen.json", "status.json", "others.json", "jamming.json",'
-           ' "ships.csv", "ships.geojson", "cases.csv", "cases.geojson"):name>')
+           ' "echoes.json", "ships.csv", "ships.geojson", "cases.csv", "cases.geojson"):name>')
 def data(name):
     upstream = requests.get(f'{PAGES}/{name}', timeout=15)
     return Response(upstream.content, status=upstream.status_code, mimetype=DATA_TYPES[name.rsplit('.', 1)[1]],

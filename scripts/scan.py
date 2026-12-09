@@ -25,6 +25,8 @@ position, size, the AIS ship it matched if any, whether it is a fixed object (sa
 whether an object without AIS was seen again in another pass within 24 h. Tested 2026-12-07: 80 m pixels find the
 same 62 known ships of 60 m or more as 40 m, for a quarter of the quota (about 30 units a day for both areas).
 
+    python scripts/scan.py --echoes site/echoes.json     # site build: the last ECHO_DAYS days for the page
+
 Each object left over outside 12 nm is then looked at again at 10 m, in both radar channels, in a box CONFIRM_KM across
 (confirm(), about 0.4 units): it holds when it is bright in VH and VV, as a ship's hull is, and at most 400 m long; its
 10 m length and picture are kept as 'check10'. At 80 m one pixel is 80 m, so a single bright pixel can be sea clutter.
@@ -81,6 +83,7 @@ CHIP_KM = 8
 CONFIRM_KM, CONFIRM_PX = 4, 400   # the 10 m look at each left-over object
 CONFIRM_NEAR_M = 400         # the object at 10 m lies this close to where the 80 m scan put it
 CONFIRM_PER_RUN = 30
+ECHO_DAYS = 7                # the page shows ships not on AIS from this many days
 
 
 def parse(s: str) -> datetime:
@@ -444,6 +447,37 @@ def confirm_all(cop: str, store: dict, used: list) -> int:
     return len(todo)
 
 
+def echoes(store_dir: Path, now: datetime) -> dict:
+    """For the page: the last ECHO_DAYS days of the scan, and every object without AIS that held at 10 m. An object that
+    is the other ship of a finding (scripts/ais_checks.py sightings, within 1.5 km and 10 minutes) names it."""
+    from ais_checks import sightings
+    from pages import is_finding
+    since = iso(now - timedelta(days=ECHO_DAYS))
+    passes = sorted((p for f in sorted((store_dir / 'detections').glob('*.json')) for p in json.loads(f.read_text())['passes']
+                     if p['time'] >= since), key=lambda p: p['time'])
+    cases = json.loads((store_dir / 'cases.json').read_text())['cases'] if (store_dir / 'cases.json').exists() else []
+    seen = [(c['ref'], parse(t), lat, lon) for c in cases if c.get('ref') and is_finding(c) for t, lat, lon, _ in sightings(c)]
+    out, looked = [], 0
+    for p in passes:
+        t = parse(p['time'])
+        for o in p['detections']:
+            c = o.get('check10') or {}
+            looked += left_over(o) and bool(c.get('imaged'))
+            if not (left_over(o) and c.get('holds')):
+                continue
+            if any(km(o['lat'], o['lon'], e['lat'], e['lon']) < 1 and abs((t - parse(e['time'])).total_seconds()) < 600 for e in out):
+                continue                                   # the same ship in two areas' passes
+            ref = next((r for r, u, lat, lon in seen if abs((t - u).total_seconds()) < 600 and km(o['lat'], o['lon'], lat, lon) <= 1.5), None)
+            n = o.get('near_ais')
+            out.append({'time': p['time'], 'area': p['area'], 'lat': o['lat'], 'lon': o['lon'], 'length_m': c.get('length_m'),
+                        'image': c['image'], 'bbox': c['bbox'], 'seen_twice': bool(o.get('seen_twice')),
+                        'near': {'name': n.get('name'), 'mmsi': n['mmsi'], 'km': n['km']} if n else None, **({'ref': ref} if ref else {})})
+    sized = [o for p in passes for o in p['detections'] if o.get('ship_sized') and not o.get('inside_12nm')]
+    return {'from': since, 'to': iso(now), 'days': ECHO_DAYS, 'areas': len(AREAS), 'passes': len(passes),
+            'km2': sum(p['km2_outside_12nm'] for p in passes), 'on_ais': sum(o.get('kind') == 'ais' for o in sized),
+            'looked': looked, 'echoes': out}
+
+
 def queue_beside(store: dict, store_dir: Path, times: set) -> int:
     """Ships on AIS with a left-over object close by, in passes added now: <store_dir>/beside_queue.json, for beside.py."""
     path = store_dir / 'beside_queue.json'
@@ -531,6 +565,12 @@ def main() -> int:
     if '--job' in sys.argv:
         i = sys.argv.index('--store') if '--store' in sys.argv else None
         return job(Path(sys.argv[i + 1]) if i else BASE / 'data')
+    if '--echoes' in sys.argv:
+        out = Path(sys.argv[sys.argv.index('--echoes') + 1])
+        e = echoes(BASE / 'data', datetime.now(timezone.utc))
+        out.write_text(json.dumps(e, ensure_ascii=False, separators=(',', ':')))
+        print(f"{len(e['echoes'])} ships not on AIS in {e['passes']} passes ({e['km2']:,} km2 outside 12 nm), last {e['days']} days, in {out}")
+        return 0
     ap = argparse.ArgumentParser()
     ap.add_argument('--bbox', required=True)
     ap.add_argument('--start', required=True)
