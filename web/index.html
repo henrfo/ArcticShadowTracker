@@ -122,7 +122,10 @@
   #rzoom { position:absolute; inset:0; width:100%; height:100%; z-index:999; pointer-events:none; display:none; }
   #map.replaying #rzoom { display:block; } #rzoom line { stroke:#eceef0; stroke-opacity:.3; stroke-width:1; }
   #map.replaying.nopics #rinset, #map.replaying.nopics #rzoom { display:none; }   /* replay without the satellite pictures */
-  #rinset .card { background:rgba(24,25,27,.95); border:1px solid var(--line); border-radius:6px; padding:6px; cursor:pointer; }
+  #rinset .card { background:rgba(24,25,27,.95); border:1px solid var(--line); border-radius:6px; padding:6px; cursor:pointer;
+                  animation:cardin .6s ease-out; transition:opacity .4s; }             /* a picture fades in, and out as it ages */
+  #rinset .card.out { opacity:0 !important; pointer-events:none; }
+  @keyframes cardin { from { opacity:0; } }
   #rinset .pic { position:relative; aspect-ratio:1; background:#000; overflow:hidden; }
   #rinset .pic img { width:100%; height:100%; display:block; }
   #rinset .pic i { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); border:1px solid #eceef0; border-radius:50%; aspect-ratio:1; }
@@ -950,7 +953,6 @@ const replay = (() => {
   const inset = L.DomUtil.create('div', '', map.getContainer()); inset.id = 'rinset';      // the radar image of the moment
   L.DomEvent.disableClickPropagation(inset); L.DomEvent.disableScrollPropagation(inset);
   const zoom = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); zoom.id = 'rzoom'; map.getContainer().appendChild(zoom);
-  let cardEvents = [];
   const clock = L.DomUtil.create('div', '', map.getContainer()); clock.id = 'rclock';      // the replay's date and time, large on the map
   clock.innerHTML = '<div class="t"></div><div class="d"></div>';
   bar.innerHTML = '<button data-a="play">Pause</button><input type="range" min="0" max="1000" value="0">' +
@@ -1054,7 +1056,7 @@ const replay = (() => {
     return e => {
       if (now < e.t || now - e.t >= FADE) return null;
       const fresh = 1 - (now - e.t) / FADE, text = newest.get(e.c.ref + e.kind) === e ? Math.min(1, 1.6 * fresh) : 0;
-      return { fresh, shape: fresh, name: text, what: text, box: Math.max(0, 1 - (now - e.t) / HOLD) };
+      return { fresh, shape: fresh, name: text, what: text, box: .6 * Math.max(0, 1 - (now - e.t) / HOLD) };
     };
   }
   function draw() {
@@ -1099,16 +1101,31 @@ const replay = (() => {
     ships.filter(x => x.named && x.always).concat(ships.filter(x => x.named && !x.always)).forEach(x => named_.push({ m: x.label, gap: 8 }));
     const cards = events.filter(e => e.on && e.x.image && now < e.t + HOLD).slice(-2).reverse();     // the newest two pictures
     const key = cards.map(e => e.x.time + e.c.ref).join();
-    if (key !== shown) { shown = key; cardEvents = cards; inset.replaceChildren(...cards.map(card)); }
+    if (key !== shown) { shown = key; showCards(cards); }
+    [...inset.children].forEach(d => { if (!d.classList.contains('out')) d.style.opacity = cardOpacity(d._e).toFixed(2); });
     declutter(named_, rings, '#rclock, #rinset .card, #replay, .legend');      // after the pictures, which labels must not go under
     lines();
   }
   // Faint lines from the picture's two outer corners to the circle on the map, as a zoom: the picture is that spot.
+  // A picture stays full for CARD_FULL after its image, then fades towards CARD_LAST until HOLD has passed.
+  const CARD_FULL = 3 * 3600e3, CARD_LAST = .35;
+  const cardOpacity = e => { const age = now - e.t; return age <= CARD_FULL ? 1 : 1 - (1 - CARD_LAST) * Math.min(1, (age - CARD_FULL) / (HOLD - CARD_FULL)); };
+  function showCards(cards) {             // newest first; a card that stays is not rebuilt, so it does not fade in again
+    const key = e => e.x.time + e.c.ref, want = cards.map(key);
+    [...inset.children].forEach(d => { if (!want.includes(d._key) && !d.classList.contains('out')) {
+      d.classList.add('out'); setTimeout(() => d.remove(), 450); } });
+    cards.forEach((e, i) => {
+      const d = [...inset.children].find(x => x._key === key(e) && !x.classList.contains('out')) || card(e);
+      const at = [...inset.children].filter(x => !x.classList.contains('out'))[i];
+      if (at !== d) inset.insertBefore(d, at || null);
+    });
+  }
   function lines() {
     const box = map.getContainer().getBoundingClientRect(), out = [], R = 12;
-    [...inset.children].forEach((d, i) => {
-      const e = cardEvents[i], r = d.querySelector('.pic').getBoundingClientRect();
+    [...inset.children].filter(d => !d.classList.contains('out')).forEach(d => {
+      const e = d._e, r = d.querySelector('.pic').getBoundingClientRect();
       if (!e || !r.width) return;                                                    // the second picture is hidden on phones
+      const o = .3 * cardOpacity(e);
       const c = map.latLngToContainerPoint([e.lat, e.lon]), x0 = r.left - box.left, y0 = r.top - box.top, x1 = r.right - box.left, y1 = r.bottom - box.top;
       if (c.x > x0 - R && c.x < x1 + R && c.y > y0 - R && c.y < y1 + R) return;     // the circle is under the picture
       const ang = (x, y) => Math.atan2(y - c.y, x - c.x), mid = ang((x0 + x1) / 2, (y0 + y1) / 2);
@@ -1116,7 +1133,7 @@ const replay = (() => {
       const k = [[x0, y0], [x1, y0], [x0, y1], [x1, y1]].sort((p, q) => rel(p) - rel(q));
       [[k[0], -1], [k[3], 1]].forEach(([q, side]) => {                               // each to its tangent point on the circle
         const a = ang(q[0], q[1]) + side * Math.acos(R / Math.hypot(q[0] - c.x, q[1] - c.y));
-        out.push(`<line x1="${q[0]}" y1="${q[1]}" x2="${c.x + R * Math.cos(a)}" y2="${c.y + R * Math.sin(a)}"/>`);
+        out.push(`<line x1="${q[0]}" y1="${q[1]}" x2="${c.x + R * Math.cos(a)}" y2="${c.y + R * Math.sin(a)}" style="stroke-opacity:${o.toFixed(2)}"/>`);
       });
     });
     zoom.innerHTML = out.join('');
@@ -1128,6 +1145,7 @@ const replay = (() => {
                   r.style.width = `${3 / boxKm * 100}%`; pic.appendChild(r); }
     const cap = el('div', 'cap'); cap.innerHTML = `<b>${esc(utc(e.x.time))}</b><br>${esc(e.text)}`;
     d.append(pic, cap); d.title = 'Open the picture'; d.onclick = () => { play(false); e.echo ? openEcho(e.x) : openViewer(e.c, e.x); };
+    d._key = e.x.time + e.c.ref; d._e = e;
     return d;
   }
   function frame(ts) {
