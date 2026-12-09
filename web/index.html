@@ -884,7 +884,7 @@ const replay = (() => {
   let ships = [], events = [], t0 = 0, t1 = 0, now = 0, playing = false, last = 0, holdUntil = 0, shown = '';
   const PAUSE_MS = 1800;                                      // playback stops this long on each radar image
   const GAP = 6 * 3600e3, HOLD = 9 * 3600e3;                 // no line across gaps over 6 h; radar images stay on screen 9 h
-  const FADE = 48 * 3600e3, GHOST = .2, NAME_KM = 25;      // events fade over 48 h to a faint mark; ships this close to a fresh event are named
+  const FADE = 24 * 3600e3, NAME_KM = 25;                 // an event fades out over 24 h; ships this close to a showing event are named
   function trailTo(pts, t) {                                 // the track up to t, as segments; no line across silences over GAP
     const segs = []; let cur = [];
     for (let i = 0; i < pts.length && pts[i][0] <= t; i++) {
@@ -927,38 +927,46 @@ const replay = (() => {
       const j = c.ais_jump?.from;
       if (j) events.push({ c, x: {}, kind: 'jump', t: new Date(j.time).getTime(), lat: j.lat, lon: j.lon,
         name: named(c), what: `last on its own track; then its AIS position jumped ${nm(c.ais_jump.km)}` });
-      (c.links || []).filter(l => l.at && l.key?.split('|')[1] === c.ref).forEach(l => events.push({ c, x: {}, kind: 'link',     // drawn once, from the sighting
-        t: new Date(l.time).getTime(), lat: l.at.lat, lon: l.at.lon, to: [l.place.lat, l.place.lon], name: nm(l.km), what: '' }));
+      (c.links || []).filter(l => l.at && l.key?.split('|')[1] === c.ref).forEach(l => {        // drawn once, from the sighting
+        const a = CASES.find(x => x.ref === l.ref), day = l.place.time.slice(0, 10);
+        events.push({ c, x: {}, kind: 'link', t: new Date(l.time).getTime(), lat: l.at.lat, lon: l.at.lon, to: [l.place.lat, l.place.lon],
+          name: nm(l.km), what: '', far: a ? named(a) : l.ref,
+          farWhat: a?.kind === 'position_unconfirmed' ? `last on its own track, ${day}` : `AIS went quiet, ${day}` });
+      });
     });
     events.forEach(e => { e.text = e.what ? `${e.name}: ${e.what}` : e.name; });
     events.sort((a, b) => a.t - b.t);
     events.forEach(e => {
       e.mark = L.layerGroup();
       if (e.kind === 'link') {
-        e.shape = L.polyline([[e.lat, e.lon], e.to], { color: css('alert'), weight: 1.2, dashArray: '2 5', interactive: false });
+        e.shape = L.featureGroup([L.polyline([[e.lat, e.lon], e.to], { color: css('alert'), weight: 1.2, dashArray: '2 5', interactive: false }),
+                                  L.circleMarker(e.to, { radius: 6, color: css('alert'), weight: 1.5, fill: false, interactive: false })]);
         e.label = L.marker([(e.lat + e.to[0]) / 2, (e.lon + e.to[1]) / 2], { interactive: false, icon: L.divIcon({ className: '', iconSize: [0, 0],
           html: `<div class="tag ev" style="transform:translate(6px,-6px);color:${css('alert')}"><span class="n">${esc(e.name)}</span></div>` }) });
+        e.label2 = L.marker(e.to, { interactive: false, icon: L.divIcon({ className: '', iconSize: [0, 0],
+          html: `<div class="tag ev left" style="transform:translate(calc(-100% - 10px),-8px)"><span class="n" style="color:${css('alert')}">${esc(e.far)}</span>` +
+                `<br><span class="w">${esc(e.farWhat)}</span></div>` }) });
       } else {
         e.shape = L.circleMarker([e.lat, e.lon], { radius: e.kind === 'jump' ? 8 : 11, color: css('alert'), weight: 1.5, fill: false, interactive: false });
         e.label = L.marker([e.lat, e.lon], { interactive: false, icon: L.divIcon({ className: '', iconSize: [0, 0],
           html: `<div class="tag ev left" style="transform:translate(calc(-100% - 15px),-8px)"><span class="n" style="color:${css('alert')}">${esc(e.name)}</span>` +
                 `<br><span class="w">${esc(e.what)}</span></div>` }) });
       }
-      e.mark.addLayer(e.shape); e.mark.addLayer(e.label);
+      e.mark.addLayer(e.shape); e.mark.addLayer(e.label); if (e.label2) e.mark.addLayer(e.label2);
       if (e.x.bbox) { const [x0, y0, x1, y1] = e.x.bbox;          // the area the picture shows
         e.box = L.rectangle([[y0, x0], [y1, x1]], { color: css('alert'), weight: 1, dashArray: '3 4', fill: false, interactive: false }); e.mark.addLayer(e.box); }
       e.on = false; e.op = '';
     });
   }
-  // How strong an event is at time `now`: fresh for 48 h, then a faint mark for the rest of the replay. The newest
-  // event of each finding and kind keeps its name; older ones lose their labels, so a place seen often is named once.
+  // How strong an event is at time `now`: full when it happens, gone FADE later. Only the newest event of each finding
+  // and kind carries its label, so a place imaged often is named once.
   function strength(now) {
     const newest = new Map();
     events.forEach(e => { if (e.t <= now) newest.set(e.c.ref + e.kind, e); });
     return e => {
-      if (now < e.t) return null;
-      const fresh = Math.max(0, 1 - (now - e.t) / FADE), keep = newest.get(e.c.ref + e.kind) === e;
-      return { fresh, shape: GHOST + (1 - GHOST) * fresh, name: keep ? .5 + .5 * fresh : fresh, what: fresh, box: Math.max(0, 1 - (now - e.t) / HOLD) };
+      if (now < e.t || now - e.t >= FADE) return null;
+      const fresh = 1 - (now - e.t) / FADE, text = newest.get(e.c.ref + e.kind) === e ? Math.min(1, 1.6 * fresh) : 0;
+      return { fresh, shape: fresh, name: text, what: text, box: Math.max(0, 1 - (now - e.t) / HOLD) };
     };
   }
   function draw() {
@@ -974,10 +982,10 @@ const replay = (() => {
         e.op = key;
         e.shape.setStyle({ opacity: k.shape });
         e.box?.setStyle({ opacity: k.box });
-        const d = e.label.getElement();
-        if (d) { d.querySelector('.n').style.opacity = k.name; const w = d.querySelector('.w'); if (w) w.style.opacity = k.what; }
+        [e.label, e.label2].forEach(m => { const d = m?.getElement();
+          if (d) { d.querySelector('.n').style.opacity = k.name; const w = d.querySelector('.w'); if (w) w.style.opacity = k.what; } });
       }
-      if (k.fresh > 0 && e.kind !== 'link') fresh.push([L.latLng(e.lat, e.lon), k.fresh]);
+      if (e.kind !== 'link') fresh.push([L.latLng(e.lat, e.lon), k.fresh]);
     });
     ships.forEach(x => {
       x.trail.setLatLngs(HIDDEN.has(x.g) ? [] : trailTo(x.pts, now));
