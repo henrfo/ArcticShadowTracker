@@ -597,7 +597,7 @@ function caseRow(c, mode = 'log') {
     `${o.name}${o.flag ? ` (${o.flag})` : ''}${o.from ? `, ${o.from}${o.to && o.to !== o.from ? '–' + o.to : ''}` : ''}`).join('; ') + '.'));
   sec('Timeline (UTC)');
   timeline(c).forEach(([t, text]) => { const d = el('div', 'tl'); d.append(el('span', 't', t ? utc(t).slice(0, 16) : ''), el('span', null, text)); more.appendChild(d); });
-  if (c.notes?.length) { sec('Notes'); c.notes.forEach(n => more.appendChild(el('div', 'evid', n))); }      // facts found by looking across cases
+  if (c.links?.length) { sec('Near other findings'); c.links.forEach(l => more.appendChild(el('div', 'evid', l.text))); }   // scripts/ais_checks.py
   if (c.kind === 'position_unconfirmed' && c.satellite_checks.some(x => x.image)) {
     sec('Radar images, circle at the AIS position');
     const ev = evidenceLine(c); if (ev) more.appendChild(ev);

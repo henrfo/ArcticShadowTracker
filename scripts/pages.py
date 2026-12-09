@@ -13,6 +13,7 @@ import html
 import io
 import json
 import math
+import re
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -328,7 +329,9 @@ def page(c: dict, has_preview: bool) -> str:
                     if has_preview else '<meta name="twitter:card" content="summary">')
     ev = evidence(c)
     own = own_ais(c)
-    notes_html = ('<h2>Notes</h2>' + ''.join(f'<p>{e(n)}</p>' for n in c['notes'])) if c.get('notes') else ''
+    links_html = ('<h2>Near other findings</h2>' + ''.join(
+        '<p>' + re.sub(r'AST-\d{4}-\d{3}', lambda m: f'<a href="{m[0]}.html">{m[0]}</a>', e(l['text'])) + '</p>'
+        for l in c['links'])) if c.get('links') else ''      # written by scripts/ais_checks.py
     own_html = ('<h2>Its own AIS</h2>' + ''.join(f'<p>{e(x)}</p>' for x in own) +
                 '<p class="note">From BarentsWatch historic AIS, which records for each message whether a Norwegian land station '
                 'or a satellite received it. How these checks work: <a href="../methodology.html">Method</a>.</p>') if own else ''
@@ -367,7 +370,7 @@ def page(c: dict, has_preview: bool) -> str:
 <h2>Timeline (UTC)</h2>
 <table>{rows}</table>
 
-{notes_html}
+{links_html}
 
 {own_html}
 

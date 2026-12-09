@@ -66,6 +66,8 @@ ships on AIS are shown as faint dots.</p>
   <li><b>Who hears the ship.</b> Norwegian land stations hear ships out to about 40 to 70 nm. If they stop hearing a ship
       while they hear others where it claims to be, its signal does not come from there.</li>
   <li><b>Its track.</b> Real GPS positions jitter by a few metres. A track that does not is computed.</li>
+  <li><b>Other findings.</b> When radar sees one finding's ship within 30 km of where another finding's ship was last at
+      a true position, within 14 days, both say so, with who heard that ship's signal at the time.</li>
   <li><b>The original image.</b> Each picture names its Sentinel-1 scene and links to it in Copernicus Browser.</li>
 </ul>
 
@@ -100,13 +102,26 @@ sanctions fields). Contains modified Copernicus Sentinel data 2026.</p>
 
 <h2>Corrections</h2>
 <p>A finding that turns out wrong is set aside, not deleted, and stays in the log with the reason.</p>
-<table>
+<table id="corrections">
   <tr><th>Case</th><th>What was wrong</th></tr>
-  <tr><td>AST-2026-003</td><td>AIS gap at the edge of Norwegian coverage; Danish AIS heard the ship. Cleared.</td></tr>
-  <tr><td>AST-2026-004</td><td>AIS gap outside reliable coverage. Set aside.</td></tr>
-  <tr><td>AST-2026-006, -008</td><td>Built on corrupt AIS (a fishing vessel 'at' 84&deg;N). Set aside.</td></tr>
-  <tr><td>AST-2026-009, -010</td><td>Fish farms or skerries in a fjord, not ships. Set aside.</td></tr>
 </table>
+<p id="corrections-none" class="note" hidden>The list is in <a href="cases.json">cases.json</a> (status and reason of every case).</p>
+<script>
+fetch('cases.json', { cache: 'no-store' }).then(r => r.json()).then(d => {
+  const t = document.getElementById('corrections'), rows = new Map();
+  d.cases.filter(c => c.ref && (c.status === 'set_aside' || c.status === 'cleared'))
+    .sort((a, b) => a.ref.localeCompare(b.ref))
+    .forEach(c => {
+      const why = c.status === 'set_aside' ? (c.set_aside?.reason || 'Set aside.')
+        : `${c.cleared?.note || ''} Cleared${c.cleared?.by ? ' (' + c.cleared.by + ')' : ''}.`.trim();
+      rows.set(why, [...(rows.get(why) || []), c.ref]);
+    });
+  rows.forEach((refs, why) => {
+    const tr = t.insertRow(), a = tr.insertCell(), b = tr.insertCell();
+    a.textContent = refs.join(', '); b.textContent = why;
+  });
+}).catch(() => { document.getElementById('corrections-none').hidden = false; });
+</script>
 </main>
 <footer>Arctic Shadow Tracker · <a href="https://github.com/henrfo/ArcticShadowTracker">Source</a> ·
   <a href="https://bsky.app/profile/arcticshadowtrack.bsky.social">Bluesky</a> ·

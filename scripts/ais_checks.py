@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """
-Two checks on a ship's own AIS, for each open position finding (radar shows no ship at its AIS position).
+Two checks on a ship's own AIS, for each open position finding (radar shows no ship at its AIS position), and one
+across findings.
 
 1. Radio range. Each AIS message records the network that received it: Norwegian land stations or satellites.
    Land stations hear ships about 40 to 70 nm away. If they stop receiving a ship while they keep receiving other
@@ -10,10 +11,14 @@ Two checks on a ship's own AIS, for each open position finding (radar shows no s
    through its two neighbours. Tested 5-8 Dec 2026 on 75 ships from the live feed: ordinary ships 2.6 m or more,
    even slow ones; AIS buoys on fishing nets 0.7-1.1 m. Below 0.5 m over 50 or more positions, the track is
    computed, not measured.
+3. Near other findings. When radar sees a ship of one open finding within LINK_KM of where another finding's ship was
+   last at a true position, within LINK_DAYS after, both findings say so. If that other ship still transmits, the
+   radio check is run at the image: if land stations received ships around the spot in the LINK_HOURS either side
+   and not that ship, while satellites did, its transmitter was not on the ship radar saw.
 
     python scripts/ais_checks.py
 
-Stored in each case as 'radio' and 'track'. BarentsWatch keeps tracks for 14 days, so past days keep their stored
+Stored in each case as 'radio', 'track' and 'links', with the sentences shown on the page. BarentsWatch keeps tracks for 14 days, so past days keep their stored
 result.
 """
 
@@ -28,7 +33,7 @@ BASE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(BASE))
 sys.path.insert(0, str(BASE / 'scripts'))
 from src import barentswatch, cases as case_store  # noqa: E402
-from pages import is_finding  # noqa: E402
+from pages import is_finding, nm, utc  # noqa: E402
 
 KEEP_DAYS = 13                 # BarentsWatch keeps 14 days of tracks
 RING_LAT = 0.3                 # other ships within about 33 km of the claimed position
@@ -39,6 +44,10 @@ MIN_SPEED_KN = 0.3
 MAX_GAP_S = 3600
 HEARD_MIN = 100                # land-station positions of other ships needed to say the area is covered
 HEARD_MIN_SHIPS = 3
+LINK_KM = 30                   # a radar sighting this close to where another finding's ship was last at a true position
+LINK_DAYS = 14                 # ... and at most this long after it
+LINK_HOURS = 1                 # radio check at a sighting: messages this many hours either side of the image
+LINK_LAND_MIN = 20             # land-station positions of other ships near the spot needed to call it covered
 
 
 def ts(s: str) -> datetime:
@@ -66,12 +75,17 @@ def jitter(track: list) -> tuple:
     return (round(float(np.median(out)), 2) if out else None), len(out)
 
 
-def others_heard(bw: str, mmsi: str, day: str, lat: float, lon: float) -> dict:
-    """Land-station and satellite positions of other ships near (lat, lon) on one day."""
+def km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+    a = (math.sin(math.radians(lat2 - lat1) / 2) ** 2 + math.cos(math.radians(lat1)) * math.cos(math.radians(lat2))
+         * math.sin(math.radians(lon2 - lon1) / 2) ** 2)
+    return 2 * 6371 * math.asin(math.sqrt(a))
+
+
+def others_heard(bw: str, mmsi: str, start: str, end: str, lat: float, lon: float) -> dict:
+    """Land-station and satellite positions of other ships near (lat, lon) between two UTC times."""
     dl = RING_LAT / max(math.cos(math.radians(lat)), 0.1)
     ring = [[lon - dl, lat - RING_LAT], [lon + dl, lat - RING_LAT], [lon + dl, lat + RING_LAT], [lon - dl, lat + RING_LAT],
             [lon - dl, lat - RING_LAT]]
-    start, end = f'{day}T00:00:00Z', f'{day}T23:59:59Z'
     ships = [str(m) for m in barentswatch.fetch_mmsi_in_area(bw, ring, start, end) if str(m) != mmsi][:OTHERS_PER_DAY]
     land = sat = 0
     heard = []
@@ -109,7 +123,7 @@ def check(bw: str, c: dict, now: datetime) -> None:
         mine = [p for p in after if p['msgtime'].startswith(d)]
         if mine and (d not in r['days'] or d >= (now - timedelta(days=1)).date().isoformat()):
             try:
-                r['days'][d] = others_heard(bw, c['mmsi'], d, float(np.median([p['latitude'] for p in mine])),
+                r['days'][d] = others_heard(bw, c['mmsi'], f'{d}T00:00:00Z', f'{d}T23:59:59Z', float(np.median([p['latitude'] for p in mine])),
                                             float(np.median([p['longitude'] for p in mine])))
             except Exception as exc:
                 print(f"  {c['name']} {d}: {exc}")
@@ -131,6 +145,93 @@ def check(bw: str, c: dict, now: datetime) -> None:
                       'checked': iso(now)}
 
 
+def last_true(c: dict) -> tuple:
+    """Where an open finding's ship was last at a true position, and how to say it."""
+    j = c.get('ais_jump') or {}
+    if c.get('kind') == 'position_unconfirmed' and j.get('from'):
+        return j['from'], 'was last on its own track, before its AIS position jumped'
+    if c.get('kind') not in ('position_unconfirmed', 'no_ais', 'identity') and c.get('mmsi'):
+        return {**c['last'], 'time': c['since']}, 'went quiet on AIS'
+    return None, None
+
+
+def sightings(c: dict) -> list:
+    """Radar images of the ship of a finding: (time, lat, lon)."""
+    if c.get('kind') == 'no_ais':
+        return [(x['time'], x['other']['lat'], x['other']['lon']) for x in c.get('checks', []) if x['result'] == 'beside']
+    return [(r['time'], r['echo']['lat'], r['echo']['lon']) for r in c.get('radar', [])
+            if r.get('verdict') == 'found' and (r.get('echo') or {}).get('lat') is not None]
+
+
+def seen_as(c: dict) -> str:
+    if c.get('kind') == 'no_ais' and c.get('beside'):
+        return f"the ship not on AIS beside {c['beside']['name']} ({c['ref']})"
+    return f"{c['name']} without AIS ({c['ref']})"
+
+
+def link_radio(bw: str, a: dict, t: str, lat: float, lon: float) -> dict:
+    """Who received ship a, and other ships around (lat, lon), in the LINK_HOURS either side of t."""
+    w0, w1 = iso(ts(t) - timedelta(hours=LINK_HOURS)), iso(ts(t) + timedelta(hours=LINK_HOURS))
+    own = barentswatch.fetch_track(bw, a['mmsi'], w0, w1)
+    o = others_heard(bw, a['mmsi'], w0, w1, lat, lon)
+    return {'own_land': sum(p.get('stream') in ('terra', 'offshore') for p in own),
+            'own_satellite': sum(p.get('stream') == 'satellite' for p in own), 'land': o['land'], 'ships': len(o['heard'])}
+
+
+def radio_words(r: dict, who: str, ship: str) -> str:
+    if not r or not r['own_satellite']:
+        return ''
+    span = f"In the {2 * LINK_HOURS} hours around that image"
+    if not r['own_land'] and r['land'] >= LINK_LAND_MIN and r['ships'] >= HEARD_MIN_SHIPS:
+        return (f" {span}, land stations received {r['land']:,} positions from {r['ships']} ships near there and none from "
+                f"{who}, whose {r['own_satellite']:,} positions came through satellites: its transmitter was not on {ship}.")
+    return (f" {span}, land stations received {r['own_land']:,} positions from {who} and {r['land']:,} from "
+            f"{r['ships']} other ships near there.")
+
+
+def links(bw: str, cases: list, now: datetime) -> int:
+    """Rebuild 'links' on every open finding. Radio results are kept: BarentsWatch keeps tracks for 14 days only."""
+    open_ = [c for c in cases if c.get('ref') and is_finding(c)]
+    old = {l['key']: l.get('radio') for c in open_ for l in c.get('links', []) if l.get('key')}
+    new = {c['ref']: [] for c in open_}
+    for a in open_:
+        place, how = last_true(a)
+        if not place:
+            continue
+        for b in open_:
+            if b is a or (b.get('mmsi') and b.get('mmsi') == a.get('mmsi')):
+                continue
+            near = [(km(place['lat'], place['lon'], lat, lon), t, lat, lon) for t, lat, lon in sightings(b)
+                    if timedelta(0) < ts(t) - ts(place['time']) <= timedelta(days=LINK_DAYS)]
+            near = [x for x in near if x[0] <= LINK_KM]
+            if not near:
+                continue
+            d, t, lat, lon = min(near)
+            key = f"{a['ref']}|{b['ref']}|{t}"
+            r = old.get(key)
+            if r is None and a.get('kind') == 'position_unconfirmed' and a.get('mmsi') and now - ts(t) < timedelta(days=KEEP_DAYS):
+                try:
+                    r = link_radio(bw, a, t, lat, lon)
+                except Exception as exc:
+                    print(f"  link {key}: {exc}")
+            when = utc(place['time'])[:10]
+            new[b['ref']].append({'key': key, 'ref': a['ref'], 'time': t, 'km': round(d, 1), 'radio': r, 'text':
+                f"{utc(t)}: {nm(d)} from where {a['name']} ({a['ref']}) {how}, on {when}."
+                + radio_words(r, a['name'], 'this ship')})
+            new[a['ref']].append({'key': key, 'ref': b['ref'], 'time': t, 'km': round(d, 1), 'radio': r, 'text':
+                f"{utc(t)}: radar saw {seen_as(b)} {nm(d)} from where this ship {how}, on {when}."
+                + radio_words(r, 'this ship', 'that ship')})
+    for c in open_:
+        if new[c['ref']]:
+            c['links'] = sorted(new[c['ref']], key=lambda l: l['time'])
+        else:
+            c.pop('links', None)
+    for c in open_:
+        for l in c.get('links', []):
+            print(f"  {c['ref']}: {l['text']}")
+    return sum(len(v) for v in new.values()) // 2
+
+
 def main() -> int:
     now = datetime.now(timezone.utc)
     cases = case_store.load()
@@ -149,8 +250,13 @@ def main() -> int:
               f"{r.get('satellite_since')}; others near its positions: {r.get('others')} -> not heard: {r.get('not_heard')}; "
               f"track jitter {t.get('jitter_m')} m over {t.get('n')} (before {t.get('before_m')}) -> generated: {t.get('generated')}")
         done += 1
+    try:
+        n = links(bw, cases, now)
+    except Exception as exc:
+        print(f"  links: {exc}")
+        n = 0
     case_store.save(cases)
-    print(f"{done} position findings checked")
+    print(f"{done} position findings checked; {n} links between findings")
     return 0
 
 

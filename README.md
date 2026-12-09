@@ -14,14 +14,12 @@ where their AIS says, and ships that are not on AIS at all.
 A finding is radar contradicting AIS. Each one has its own page with every radar image, the scene it came from, the
 sea state, and a check that radar was seeing ships in that image.
 
-- **No ship at the AIS position.** Example:
-  [AST-2026-005](https://arcticshadowtracker.eu/finding/AST-2026-005.html), JASMINE 8.
-  - Radar showed the ship at its broadcast position on 26 and 27 November 2026.
-  - It then showed empty sea there in every image from 29 November.
-  - In the same images, radar found 22 of 22 nearby control ships.
-- **A ship that is not on AIS.** Example:
-  [AST-2026-007](https://arcticshadowtracker.eu/finding/AST-2026-007.html): a ship not on AIS stayed about 1 nm from the
-  coast guard ship KV BARENTSHAV in six radar images, 1 to 7 December 2026.
+- **No ship at the AIS position:** radar shows empty sea where a ship says it is, while it finds the control ships
+  near it in the same images.
+- **A ship that is not on AIS:** radar shows the same unlisted ship beside a ship on AIS in two images or more.
+
+The open findings are listed on the [map page](https://arcticshadowtracker.eu) and in
+[cases.csv](https://arcticshadowtracker.eu/cases.csv).
 
 Weaker signals stay in the log on the page and get no issue:
 - AIS gaps without a radar image;
@@ -92,8 +90,7 @@ Because of the OpenSanctions fields, the combined data is for non-commercial use
   sea, so each image carries its sea state and control ships.
 - **AIS:** Norwegian receivers do not hear everything near the edge of their range; the coverage rules exist for this.
 - **Sea scan:** it covers five areas, not all Norwegian waters.
-- **The page:** it shows the categories it follows, so a ship outside them (such as JASMINE 8) appears through its
-  finding only.
+- **The page:** it shows the categories it follows, so a ship outside them appears through its finding only.
 
 ## Running it
 
