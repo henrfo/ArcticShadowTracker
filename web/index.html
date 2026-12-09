@@ -135,7 +135,7 @@
   #viewer .vt { font-weight:600; margin-bottom:4px; } #viewer .vl { color:#c4c6ca; font-size:13.5px; margin:3px 0; }
   #viewer .vl.m { color:var(--muted); overflow-wrap:anywhere; } #viewer a { color:var(--fg); }
   .ship svg { display:block; filter:drop-shadow(0 0 2px #000); }
-  .tag { color:var(--fg); font-size:11px; white-space:nowrap; text-shadow:0 0 3px #000, 0 0 3px #000; }
+  .tag { color:var(--fg); font-size:11px; white-space:nowrap; width:max-content; text-shadow:0 0 3px #000, 0 0 3px #000; }
   .tag.ev { line-height:1.25; } .tag.ev.left { text-align:right; width:max-content; }      /* event names left of the circle, ship names right of the ship */ .tag.ev .n { font-weight:600; } .tag.ev .w { color:var(--fg); }
   .legend { background:rgba(24,25,27,.94); border:1px solid var(--line); border-radius:6px; padding:5px 3px; font-size:13px; color:var(--fg); }
   .leaflet-left .legend { margin-left:36px; }
@@ -303,8 +303,35 @@ function setTracks(on) {
   on ? localStorage.removeItem('tracks') : localStorage.setItem('tracks', 'off');
   document.querySelectorAll('[data-tracks]').forEach(b => { b.textContent = on ? 'Hide tracks' : 'Show tracks'; });
 }
-const tag = (latlng, text, color, dy = -8, cls = '') => L.marker(latlng, { interactive: false, icon: L.divIcon({ className: cls, iconSize: [0, 0],
+const tag = (latlng, text, color, dy = -8, cls = '') => L.marker(latlng, { interactive: false, zIndexOffset: 10000, icon: L.divIcon({ className: cls, iconSize: [0, 0],   // names above ship markers
   html: `<div class="tag" style="transform:translate(12px,${dy}px);color:${color || ''}">${esc(text)}</div>` }) });
+
+// Labels must not cover each other. Most important first, each takes the first free place around its point (the place
+// it had, if that is still free, so labels do not jump), or is hidden; `blocks` are circles that count as taken.
+// items: [{ m: label marker, gap: px from the point, order: places to try }]; blocks: [[lat, lon, radius px]].
+const PLACES = ['right', 'left', 'above', 'below'];
+function declutter(items, blocks = []) {
+  const taken = blocks.map(([lat, lon, r]) => { const c = map.latLngToContainerPoint([lat, lon]); return [c.x - r, c.y - r, c.x + r, c.y + r]; });
+  const free = q => !taken.some(t => q[0] < t[2] && q[2] > t[0] && q[1] < t[3] && q[3] > t[1]);
+  items.forEach(({ m, gap = 12, order = PLACES }) => {
+    const d = m.getElement()?.firstElementChild;
+    if (!d) return;
+    if (!d._size) d._size = [d.offsetWidth, d.offsetHeight];
+    const [w, h] = d._size, c = map.latLngToContainerPoint(m.getLatLng());
+    const at = { right: [gap, -h / 2], left: [-gap - w, -h / 2], above: [-w / 2, -gap - h], below: [-w / 2, gap] };
+    const box = k => [c.x + at[k][0], c.y + at[k][1], c.x + at[k][0] + w, c.y + at[k][1] + h];
+    const place = (d._place ? [d._place, ...order.filter(k => k !== d._place)] : order).find(k => free(box(k)));
+    if (place) {
+      taken.push(box(place));
+      if (place !== d._place) { d.style.transform = `translate(${at[place][0]}px,${at[place][1]}px)`;
+                                d.style.textAlign = place === 'left' ? 'right' : place === 'right' ? 'left' : 'center'; d._place = place; }
+    }
+    d.style.visibility = place ? '' : 'hidden';
+  });
+}
+let STATIC_LABELS = [], STATIC_RINGS = [];      // the map outside the replay: names of findings and of ships tied to them
+const declutterStatic = () => requestAnimationFrame(() => { if (!map.getContainer().classList.contains('replaying')) declutter(STATIC_LABELS, STATIC_RINGS); });
+map.on('zoomend overlayadd overlayremove', declutterStatic);
 
 // Tracks fade with age: last 2 h strong, to 48 h fainter, to 7 days faintest. Points are [lat, lon, minutes ago].
 const TIERS = { normal: [[1.2, .16], [1.5, .38], [2, .85]], focus: [[1.5, .45], [2, .75], [3, 1]] };
@@ -787,7 +814,8 @@ function render(watch, cases, verified, seen, status) {
     L.circleMarker([c.last.lat, c.last.lon], { radius: 9, color: css('alert'), weight: 1.5, fill: false, className: 'fring' }).addTo(shipsLayer)
       .bindTooltip(`${c.ref} · ${named(c)}`, { direction: 'top', offset: [0, -8] })
       .on('click', e => { L.DomEvent.stopPropagation(e); row.click(); row.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); });
-    tag([c.last.lat, c.last.lon], c.kind === 'no_ais' ? 'Ship not on AIS' : named(c), css('alert'), 8, 'stag').addTo(shipsLayer);
+    const t = tag([c.last.lat, c.last.lon], c.kind === 'no_ais' ? 'Ship not on AIS' : named(c), css('alert'), 8, 'stag').addTo(shipsLayer);
+    STATIC_LABELS.push({ m: t, gap: 13, order: ['right', 'left', 'below', 'above'] }); STATIC_RINGS.push([c.last.lat, c.last.lon, 9]);
   });
   fsec.appendChild(workLine(verified));
   list.appendChild(fsec);
@@ -819,7 +847,8 @@ function render(watch, cases, verified, seen, status) {
       if (!s.positions?.unreliable) m.addTo(layer);                    // corrupt AIS: not drawn where it claims to be
       const tip = el('div'); tip.append(el('b', null, s.name), el('br'), el('span', null, `${LABEL[s.watch]} · ${typeName(s)} · ${s.country} flag`));
       m.bindTooltip(tip, { direction: 'top', offset: [0, -8] });
-      if (LINKED.has(String(s.mmsi)) && !s.positions?.unreliable) tag([s.last.lat, s.last.lon], named(s), css(g), -8, 'stag').addTo(layer);     // named: tied to a finding
+      if (LINKED.has(String(s.mmsi)) && !s.positions?.unreliable)                     // named: tied to a finding
+        STATIC_LABELS.push({ m: tag([s.last.lat, s.last.lon], named(s), css(g), -8, 'stag').addTo(layer), gap: 9 });
       const row = shipRow(s, m, verified[s.mmsi]);
       m.on('click', e => { L.DomEvent.stopPropagation(e); row.click(); row.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); });
       section.appendChild(row);
@@ -831,6 +860,7 @@ function render(watch, cases, verified, seen, status) {
   search();
   openLink();
   window.placeFindings?.();
+  declutterStatic();
 }
 
 function statusBar(watch, status, verified) {   // when each source last changed; amber when older than usual
@@ -1030,6 +1060,7 @@ const replay = (() => {
       const k = at(e);
       if (!k) { if (e.on) { layer.removeLayer(e.mark); e.on = false; } return; }
       if (!e.on) { e.mark.addTo(layer); e.on = true; e.op = ''; }      // a re-added label is a new element: style it again
+      e.k = k;
       const key = [k.shape, k.name, k.what, k.box].map(v => v.toFixed(2)).join();
       if (key !== e.op) {                                       // restyle only when the strength has changed
         e.op = key;
@@ -1052,6 +1083,14 @@ const replay = (() => {
       else if (x.named) layer.removeLayer(x.label);
       x.named = o;
     });
+    // names that show: newest events first, then ships tied to a finding, then ships named near an event; circles are taken
+    const named_ = [], rings = events.filter(e => e.on).map(e => e.kind === 'link' ? [...e.to, 6] : [e.lat, e.lon, e.kind === 'jump' ? 8 : 11]);
+    events.filter(e => e.on && e.k.name > 0).sort((a, b) => b.t - a.t).forEach(e => {
+      named_.push({ m: e.label, gap: e.kind === 'link' ? 6 : 15, order: e.kind === 'link' ? PLACES : ['left', 'right', 'above', 'below'] });
+      if (e.label2) named_.push({ m: e.label2, gap: 10, order: ['left', 'right', 'above', 'below'] });
+    });
+    ships.filter(x => x.named && x.always).concat(ships.filter(x => x.named && !x.always)).forEach(x => named_.push({ m: x.label, gap: 8 }));
+    declutter(named_, rings);
     const cards = events.filter(e => e.on && e.x.image && now < e.t + HOLD).slice(-2).reverse();     // the newest two pictures
     const key = cards.map(e => e.x.time + e.c.ref).join();
     if (key !== shown) { shown = key; cardEvents = cards; inset.replaceChildren(...cards.map(card)); }
@@ -1105,7 +1144,7 @@ const replay = (() => {
     activate(null); t1 = UPDATED.getTime(); t0 = t1 - DAYS * 864e5; now = t0; shown = ''; holdUntil = 0; inset.replaceChildren();
     build(); layer.addTo(map); map.getContainer().classList.add('replaying'); map.on('move zoom resize', lines); draw(); play(true);
   }
-  function stop() { play(false); layer.remove(); map.getContainer().classList.remove('replaying'); map.off('move zoom resize', lines); zoom.innerHTML = '';
+  function stop() { play(false); layer.remove(); map.getContainer().classList.remove('replaying'); map.off('move zoom resize', lines); zoom.innerHTML = ''; declutterStatic();
                    if (OTHERS?._off) { OTHERS.addTo(map); OTHERS._off = false; } }
   return { start, stop, seek: t => { now = new Date(t).getTime(); draw(); }, pause: () => play(false) };
 })();
