@@ -215,10 +215,12 @@ def links(bw: str, cases: list, now: datetime) -> int:
                 except Exception as exc:
                     print(f"  link {key}: {exc}")
             when = utc(place['time'])[:10]
-            new[b['ref']].append({'key': key, 'ref': a['ref'], 'time': t, 'km': round(d, 1), 'radio': r, 'text':
+            where = {'place': {'lat': place['lat'], 'lon': place['lon'], 'time': place['time']},   # for the map: a line between
+                     'at': {'lat': lat, 'lon': lon}}                                          # the two places
+            new[b['ref']].append({'key': key, 'ref': a['ref'], 'time': t, 'km': round(d, 1), 'radio': r, **where, 'text':
                 f"{utc(t)}: {nm(d)} from where {a['name']} ({a['ref']}) {how}, on {when}."
                 + radio_words(r, a['name'], 'this ship')})
-            new[a['ref']].append({'key': key, 'ref': b['ref'], 'time': t, 'km': round(d, 1), 'radio': r, 'text':
+            new[a['ref']].append({'key': key, 'ref': b['ref'], 'time': t, 'km': round(d, 1), 'radio': r, **where, 'text':
                 f"{utc(t)}: radar saw {seen_as(b)} {nm(d)} from where this ship {how}, on {when}."
                 + radio_words(r, 'this ship', 'that ship')})
     for c in open_:
