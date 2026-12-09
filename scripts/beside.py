@@ -68,15 +68,16 @@ def moves(seen: list) -> bool:
     return all(vw.km(a[0], a[1], b[0], b[1]) > FIXED_KM for i, a in enumerate(pts) for b in pts[i + 1:])
 
 
-def download(cop: str, bbox: list, time_iso: str) -> np.ndarray:
-    """VV and VH in decibels, shape (PX, PX, 2), NaN where there is no image."""
+def download(cop: str, bbox: list, time_iso: str, px: int = PX, before_min: int = 1, after_min: int = 2) -> np.ndarray:
+    """VV and VH in decibels, shape (px, px, 2), NaN where there is no image."""
     t0 = vw.parse(time_iso)
     body = {
         'input': {'bounds': {'bbox': bbox, 'properties': {'crs': 'http://www.opengis.net/def/crs/EPSG/0/4326'}},
                   'data': [{'type': 'sentinel-1-grd', 'dataFilter': {
-                      'timeRange': {'from': (t0 - timedelta(minutes=1)).isoformat(), 'to': (t0 + timedelta(minutes=2)).isoformat()},
+                      'timeRange': {'from': (t0 - timedelta(minutes=before_min)).isoformat(),
+                                    'to': (t0 + timedelta(minutes=after_min)).isoformat()},
                       'mosaickingOrder': 'mostRecent'}}]},
-        'output': {'width': PX, 'height': PX, 'responses': [{'identifier': 'default', 'format': {'type': 'image/tiff'}}]},
+        'output': {'width': px, 'height': px, 'responses': [{'identifier': 'default', 'format': {'type': 'image/tiff'}}]},
         'evalscript': "//VERSION=3\nfunction setup(){return{input:[{bands:['VV','VH','dataMask'],units:['LINEAR_POWER','LINEAR_POWER','DN']}],"
                       "output:{bands:2,sampleType:'UINT16'}}}\n"
                       "function e(v){return Math.min(65535,Math.max(1,Math.round((10*Math.log10(Math.max(v,1e-6))+60)*500)+1))}\n"
@@ -84,7 +85,7 @@ def download(cop: str, bbox: list, time_iso: str) -> np.ndarray:
     }
     resp = requests.post(f'{copernicus.API}/process', json=body, timeout=300, headers={'Authorization': f'Bearer {cop}'})
     resp.raise_for_status()
-    vw.SPENT[0] += copernicus.units(PX, PX, bands=2)
+    vw.SPENT[0] += copernicus.units(px, px, bands=2)
     raw = tifffile.imread(io.BytesIO(resp.content)).astype(np.float32)
     return np.where(raw == 0, np.nan, (raw - 1) / 500 - 60)
 

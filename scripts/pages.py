@@ -172,6 +172,31 @@ def evidence(c: dict) -> str:
     return ' '.join(out)
 
 
+def silence_words(r: dict) -> dict:
+    """The silences of a ship's AIS at land stations (scripts/ais_checks.py) in words, stored in the case as
+    radio.words for the front page: a clause for the one-line statement, one for the state, sentences for 'Its own AIS',
+    and timeline rows."""
+    sil = [x for x in (r or {}).get('silences', []) if x.get('not_heard')]
+    if not sil:
+        return {}
+    lines, rows = [], []
+    for x in sil:
+        o, n = x['others'], f"{x['satellite']:,}"
+        heard = f"while land stations received {o['land']:,} positions from {o['ships']} other ships near the positions it broadcast"
+        lines.append(f"Norwegian land stations did not receive its signal from {utc(x['from'])} to {utc(x['to'])}: its {n} "
+                     f"positions in that time came only through satellites, {heard}." if x['to'] else
+                     f"Norwegian land stations last received its signal {utc(x['from'])}. Since then its {n} positions have "
+                     f"come only through satellites, {heard}.")
+        rows.append([x['from'], 'Land stations last received its signal; after this only satellites did'])
+        if x['to']:
+            rows.append([x['to'], f"Land stations received its signal again, at {pos(*x['to_at'])}"])
+    last = sil[-1]
+    return {'statement': (f"Land stations did not receive its signal from {last['from'][:10]} to {last['to'][:10]}" if last['to'] else
+                          f"Land stations have not received its signal since {last['from'][:10]}"),
+            'state': f"Land stations received its signal again from {utc(last['to'])}." if last['to'] else '',
+            'lines': lines, 'timeline': rows}
+
+
 def own_ais(c: dict) -> list:
     """What the ship's own AIS shows (scripts/ais_checks.py): who still hears it, and whether its track is computed."""
     r, t, out = c.get('radio') or {}, c.get('track') or {}, []

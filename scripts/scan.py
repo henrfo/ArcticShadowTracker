@@ -24,6 +24,10 @@ scans every new pass over AREAS (five since 2026-12-08) at 80 m and adds it to d
 position, size, the AIS ship it matched if any, whether it is a fixed object (same spot in three passes) and
 whether an object without AIS was seen again in another pass within 24 h. Tested 2026-12-07: 80 m pixels find the
 same 62 known ships of 60 m or more as 40 m, for a quarter of the quota (about 30 units a day for both areas).
+
+Each object left over outside 12 nm is then looked at again at 10 m, in both radar channels, in a box CONFIRM_KM across
+(confirm(), about 0.4 units): it holds when it is bright in VH and VV, as a ship's hull is, and at most 400 m long; its
+10 m length and picture are kept as 'check10'. At 80 m one pixel is 80 m, so a single bright pixel can be sea clutter.
 """
 
 import argparse
@@ -41,6 +45,7 @@ from shapely import affinity
 from shapely.geometry import Point, box, shape
 from shapely.ops import unary_union
 from shapely.prepared import prep
+from scipy.ndimage import label
 
 BASE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(BASE))
@@ -73,6 +78,9 @@ FIXED_MIN_PASSES = 3
 DUPLICATE_M = 500            # one ship cut in two by a tile edge
 TWICE_H, TWICE_KN = 24, 20   # 'seen twice': another pass within this many hours, within reach at this speed
 CHIP_KM = 8
+CONFIRM_KM, CONFIRM_PX = 4, 400   # the 10 m look at each left-over object
+CONFIRM_NEAR_M = 400         # the object at 10 m lies this close to where the 80 m scan put it
+CONFIRM_PER_RUN = 30
 
 
 def parse(s: str) -> datetime:
@@ -366,12 +374,14 @@ def seen_twice(report: dict) -> None:
 
 
 def classify(store: dict) -> None:
-    """Across everything stored for an area: which objects are fixed, which are left over, which were seen twice."""
+    """Across everything stored for an area: which objects are fixed, which are left over, which were seen twice.
+    The 12 nm test is run again on every object, so an object stored under an older rule follows the current one."""
     for area in AREAS:
         hist = sorted((p for p in store['passes'] if p['area'] == area), key=lambda p: p['time'])
         for p in hist:
             for o in p['detections']:
                 o.pop('fixed', None); o.pop('seen_twice', None)
+                o['inside_12nm'] = inside_12nm(o['lat'], o['lon'])
         mark_fixed([{'objects': p['detections']} for p in hist])
         for p in hist:
             for o in p['detections']:
@@ -382,6 +392,56 @@ def classify(store: dict) -> None:
             left = [o for o in p['detections'] if o['kind'] == 'none' and o['ship_sized'] and not o['inside_12nm']]
             p['left'] = len(left)
             p['left_seen_twice'] = sum(o.get('seen_twice', False) for o in left)
+
+
+def left_over(o: dict) -> bool:
+    return o['kind'] == 'none' and o['ship_sized'] and not o['inside_12nm']
+
+
+def confirm(cop: str, o: dict, time_iso: str) -> dict:
+    """A 10 m look at a left-over object, both channels (the download of scripts/beside.py): is something there that is
+    bright in VH and VV and at most beside.MAX_LENGTH_M long, and how long is it?"""
+    import beside
+    half = CONFIRM_KM / 2 / 111.32
+    half_lon = half / max(math.cos(math.radians(o['lat'])), 0.1)
+    bbox = [o['lon'] - half_lon, o['lat'] - half, o['lon'] + half_lon, o['lat'] + half]
+    db = beside.download(cop, bbox, time_iso, px=CONFIRM_PX, before_min=3, after_min=3)
+    vv, vh = db[..., 0], db[..., 1]
+    c, m_px = CONFIRM_PX // 2, CONFIRM_KM * 1000 / CONFIRM_PX
+    if np.isnan(vh[c - 50:c + 50, c - 50:c + 50]).mean() > 0.1:
+        return {'imaged': False}
+    lab, n = label(vh > np.nanmedian(vh) + beside.VH_OVER_SEA_DB)
+    best = None
+    for i in range(1, n + 1):
+        ys, xs = np.where(lab == i)
+        off = math.hypot(ys.mean() - c, xs.mean() - c) * m_px
+        if len(ys) >= beside.MIN_PX and off <= CONFIRM_NEAR_M and (best is None or off < best[0]):
+            best = (off, ys, xs, i)
+    stamp = time_iso.replace('-', '').replace(':', '')
+    check = {'imaged': True, 'vh': best is not None, 'vv': False, 'length_m': None, 'bbox': [round(v, 5) for v in bbox],
+             'image': radar.save_png(10 ** (vh / 10), f"echo-{stamp}-{o['lat']:.4f}_{o['lon']:.4f}.png")}
+    if best:
+        off, ys, xs, i = best
+        vv_sea = np.nanmedian(vv) + beside.VV_OVER_SEA_DB
+        bright = vv[ys.min():ys.max() + 1, xs.min():xs.max() + 1] > vv_sea
+        by, bx = np.where(bright)
+        check.update(vv=bool(np.nanmax(vv[lab == i]) >= vv_sea), off_m=round(off),
+                     length_m=int((max(np.ptp(by), np.ptp(bx)) + 1) * m_px) if len(by) else None)
+    check['holds'] = check['vh'] and check['vv'] and (check['length_m'] or 0) <= beside.MAX_LENGTH_M
+    return check
+
+
+def confirm_all(cop: str, store: dict, used: list) -> int:
+    """confirm() every left-over object not yet looked at, newest first, up to CONFIRM_PER_RUN."""
+    todo = [(p, o) for p in store['passes'] for o in p['detections'] if left_over(o) and 'check10' not in o]
+    todo = sorted(todo, key=lambda po: po[0]['time'])[-CONFIRM_PER_RUN:]
+    for p, o in todo:
+        try:
+            o['check10'] = confirm(cop, o, p['time'])
+            used.append(copernicus.units(CONFIRM_PX, CONFIRM_PX, bands=2))
+        except Exception as exc:
+            print(f"  10 m look at {o['lat']}, {o['lon']} ({p['time'][:16]}) failed: {exc}")
+    return len(todo)
 
 
 def queue_beside(store: dict, store_dir: Path, times: set) -> int:
@@ -448,6 +508,7 @@ def job(store_dir: Path) -> int:
             new += 1
     classify(store)
     store['passes'].sort(key=lambda p: p['time'])
+    looked = confirm_all(cop, store, used)
     path.write_text(json.dumps(store, indent=1, ensure_ascii=False))
     queued = queue_beside(store, store_dir, added)
     units[month] = round(units.get(month, 0) + sum(used), 1)
@@ -457,6 +518,9 @@ def job(store_dir: Path) -> int:
         print(f"  {p['area']:12s} {p['time'][:16]}  {p['km2']:>6,} km2  objects {len(sized)}: on AIS {sum(o['kind'] == 'ais' for o in sized)}, "
               f"fixed {sum(o['kind'] == 'fixed' for o in sized)}, left over outside 12 nm {p['left']} (seen twice {p['left_seen_twice']})")
     total = sum(p['left'] for p in store['passes'])
+    checked = [o['check10'] for p in store['passes'] for o in p['detections'] if left_over(o) and o.get('check10', {}).get('imaged')]
+    print(f"  10 m look: {looked} objects now; of {len(checked)} looked at so far, {sum(c['holds'] for c in checked)} hold "
+          f"(bright in both channels, at most 400 m)")
     print(f"{new} new passes, {sum(used):.0f} satellite units ({units[month]:.0f} this month); "
           f"{len(store['passes'])} passes stored for {month}, {total} left-over objects, "
           f"{sum(p['left_seen_twice'] for p in store['passes'])} of them seen twice; {queued} ships queued for the close look")

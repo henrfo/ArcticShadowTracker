@@ -6,7 +6,9 @@ across findings.
 1. Radio range. Each AIS message records the network that received it: Norwegian land stations or satellites.
    Land stations hear ships about 40 to 70 nm away. If they stop receiving a ship while they keep receiving other
    ships at the positions it broadcasts, the transmitter is not where its messages say. This also answers GPS
-   jamming: jamming corrupts the position a ship reports, not how far its signal reaches.
+   jamming: jamming corrupts the position a ship reports, not how far its signal reaches. Each such silence (over
+   SILENCE_H hours) is kept with its start and end, so it stays on the record when land stations hear the ship again
+   (JASMINE 8: silent from 28 Nov 12:37 UTC, heard by land stations again from 9 Dec 02:01 UTC).
 2. Generated track. GPS positions jitter by metres. Measured as the median distance of each position from the line
    through its two neighbours. Tested 5-8 Dec 2026 on 75 ships from the live feed: ordinary ships 2.6 m or more,
    even slow ones; AIS buoys on fishing nets 0.7-1.1 m. Below 0.5 m over 50 or more positions, the track is
@@ -14,7 +16,8 @@ across findings.
 3. Near other findings. When radar sees a ship of one open finding within LINK_KM of where another finding's ship was
    last at a true position, within LINK_DAYS after, both findings say so. If that other ship still transmits, the
    radio check is run at the image: if land stations received ships around the spot in the LINK_HOURS either side
-   and not that ship, while satellites did, its transmitter was not on the ship radar saw.
+   and not that ship, while satellites did, its transmitter was not on the ship radar saw. When radar measured the ship
+   it saw and the other ship's length is known, both lengths are given.
 
     python scripts/ais_checks.py
 
@@ -33,7 +36,7 @@ BASE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(BASE))
 sys.path.insert(0, str(BASE / 'scripts'))
 from src import barentswatch, cases as case_store  # noqa: E402
-from pages import is_finding, nm, utc  # noqa: E402
+from pages import is_finding, nm, silence_words, utc  # noqa: E402
 
 KEEP_DAYS = 13                 # BarentsWatch keeps 14 days of tracks
 RING_LAT = 0.3                 # other ships within about 33 km of the claimed position
@@ -44,6 +47,8 @@ MIN_SPEED_KN = 0.3
 MAX_GAP_S = 3600
 HEARD_MIN = 100                # land-station positions of other ships needed to say the area is covered
 HEARD_MIN_SHIPS = 3
+SILENCE_H = 24                 # land stations received nothing from the ship this long, while satellites did
+LAND_STREAMS = ('terra', 'offshore')
 LINK_KM = 30                   # a radar sighting this close to where another finding's ship was last at a true position
 LINK_DAYS = 14                 # ... and at most this long after it
 LINK_HOURS = 1                 # radio check at a sighting: messages this many hours either side of the image
@@ -100,6 +105,42 @@ def others_heard(bw: str, mmsi: str, start: str, end: str, lat: float, lon: floa
     return {'lat': round(lat, 3), 'lon': round(lon, 3), 'land': land, 'satellite': sat, 'heard': heard}
 
 
+def silences(track: list, now: datetime) -> list:
+    """Stretches of more than SILENCE_H hours in which land stations received nothing from the ship while satellites
+    did: [{'from': last land message, 'to': next land message or None, 'to_at', 'satellite': messages in between}]."""
+    out, land, sat = [], None, 0
+    for p in track:
+        if p.get('stream') in LAND_STREAMS:
+            if land and sat and ts(p['msgtime']) - ts(land) > timedelta(hours=SILENCE_H):
+                out.append({'from': land, 'to': p['msgtime'][:19] + 'Z', 'to_at': [round(p['latitude'], 4), round(p['longitude'], 4)],
+                            'satellite': sat})
+            land, sat = p['msgtime'][:19] + 'Z', 0
+        elif p.get('stream') == 'satellite':
+            sat += 1
+    if land and sat and now - ts(land) > timedelta(hours=SILENCE_H):
+        out.append({'from': land, 'to': None, 'to_at': None, 'satellite': sat})
+    return out
+
+
+def keep_silences(r: dict, track: list, now: datetime) -> None:
+    """Merge the silences in this track with those stored (older ones fall out of the 14-day history), count the other
+    ships land stations received near the ship's positions in each (r['days']), and put them in words (scripts/pages.py)."""
+    got = {x['from']: x for x in r.get('silences', [])}
+    found = silences(track, now)
+    for x in found:
+        got[x['from']] = x
+    first_land = next((p for p in track if p.get('stream') in LAND_STREAMS), None)
+    for x in got.values():               # still open, but began before this track: ended by the first land message in it
+        if x['to'] is None and x['from'] not in {f['from'] for f in found} and first_land and first_land['msgtime'] > x['from']:
+            x['to'], x['to_at'] = first_land['msgtime'][:19] + 'Z', [round(first_land['latitude'], 4), round(first_land['longitude'], 4)]
+    for x in got.values():
+        days = [v for d, v in r['days'].items() if x['from'][:10] <= d <= (x['to'] or iso(now))[:10]]
+        x['others'] = {'land': sum(v['land'] for v in days), 'ships': len({m for v in days for m in v.get('heard', [])})}
+        x['not_heard'] = x['others']['land'] >= HEARD_MIN and x['others']['ships'] >= HEARD_MIN_SHIPS
+    r['silences'] = sorted(got.values(), key=lambda x: x['from'])
+    r['words'] = silence_words(r)
+
+
 def check(bw: str, c: dict, now: datetime) -> None:
     since = ts(c['since'])
     jump = ts(c['ais_jump']['time']) if c.get('ais_jump') else None
@@ -133,6 +174,7 @@ def check(bw: str, c: dict, now: datetime) -> None:
                    'ships': len({m for x in days for m in x.get('heard', [])})}
     r['not_heard'] = bool(r.get('last_land') and now - ts(r['last_land']) > timedelta(hours=24)
                           and r['others']['land'] >= HEARD_MIN and r['others']['ships'] >= HEARD_MIN_SHIPS)
+    keep_silences(r, track, now)
     r['checked'] = iso(now)
     c['radio'] = r
 
@@ -156,11 +198,27 @@ def last_true(c: dict) -> tuple:
 
 
 def sightings(c: dict) -> list:
-    """Radar images of the ship of a finding: (time, lat, lon)."""
+    """Radar images of the ship of a finding: (time, lat, lon, length in m or None)."""
     if c.get('kind') == 'no_ais':
-        return [(x['time'], x['other']['lat'], x['other']['lon']) for x in c.get('checks', []) if x['result'] == 'beside']
-    return [(r['time'], r['echo']['lat'], r['echo']['lon']) for r in c.get('radar', [])
+        return [(x['time'], x['other']['lat'], x['other']['lon'], x['other'].get('length_m'))
+                for x in c.get('checks', []) if x['result'] == 'beside']
+    return [(r['time'], r['echo']['lat'], r['echo']['lon'], r['echo'].get('length_m')) for r in c.get('radar', [])
             if r.get('verdict') == 'found' and (r.get('echo') or {}).get('lat') is not None]
+
+
+def radar_length(c: dict) -> list | None:
+    """[shortest, longest] that radar measured the ship of a finding at, over its images."""
+    if c.get('radar_length_m'):
+        return c['radar_length_m']
+    lengths = sorted(x[3] for x in sightings(c) if x[3])
+    return [lengths[0], lengths[-1]] if lengths else None
+
+
+def size_words(measured: list | None, length: int | None, seen: str, other: str) -> str:
+    if not measured or not length:
+        return ''
+    m = f"{measured[0]} m" if measured[0] == measured[1] else f"{measured[0]} to {measured[1]} m"
+    return f" Radar measured {seen} at {m}; {other} is {length} m long."
 
 
 def seen_as(c: dict) -> str:
@@ -201,7 +259,7 @@ def links(bw: str, cases: list, now: datetime) -> int:
         for b in open_:
             if b is a or (b.get('mmsi') and b.get('mmsi') == a.get('mmsi')):
                 continue
-            near = [(km(place['lat'], place['lon'], lat, lon), t, lat, lon) for t, lat, lon in sightings(b)
+            near = [(km(place['lat'], place['lon'], lat, lon), t, lat, lon) for t, lat, lon, _ in sightings(b)
                     if timedelta(0) < ts(t) - ts(place['time']) <= timedelta(days=LINK_DAYS)]
             near = [x for x in near if x[0] <= LINK_KM]
             if not near:
@@ -219,9 +277,11 @@ def links(bw: str, cases: list, now: datetime) -> int:
                      'at': {'lat': lat, 'lon': lon}}                                          # the two places
             new[b['ref']].append({'key': key, 'ref': a['ref'], 'time': t, 'km': round(d, 1), 'radio': r, **where, 'text':
                 f"{utc(t)}: {nm(d)} from where {a['name']} ({a['ref']}) {how}, on {when}."
+                + size_words(radar_length(b), a.get('length_m'), 'this ship', a['name'])
                 + radio_words(r, a['name'], 'this ship')})
             new[a['ref']].append({'key': key, 'ref': b['ref'], 'time': t, 'km': round(d, 1), 'radio': r, **where, 'text':
                 f"{utc(t)}: radar saw {seen_as(b)} {nm(d)} from where this ship {how}, on {when}."
+                + size_words(radar_length(b), a.get('length_m'), 'that ship', 'this ship')
                 + radio_words(r, 'this ship', 'that ship')})
     for c in open_:
         if new[c['ref']]:

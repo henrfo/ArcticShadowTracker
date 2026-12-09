@@ -10,7 +10,9 @@ Coverage: a rolling COVER_DAYS-day count, per cell, of ships, and of ships that 
 heard there, from the whole feed. A position is covered when, in its cell and the 8 around it (about 60 x 50 km), at
 least COVER_SHARE of at least COVER_SHIPS ships were heard by land there. Only positions outside 12 nm and the coastal
 baseline count: in fjords, mountains hide ships from land stations (backtest 2026-12-08: four ordinary ships in fjords
-near Varanger and Tromso were heard only by satellites for 8 hours to 7 days).
+near Varanger and Tromso were heard only by satellites for 8 hours to 7 days). Positions on land count neither: a ship at
+a quay often reports a position a few metres inland (2026-12-09: the first three live flags were ships at quays in
+Varangerfjord, Glomfjord and Bognes, counted as open sea because land lies outside the territorial-waters polygon).
 
 A flag: a class A ship of MIN_LENGTH_M or more, heard only by satellites for STRETCH_H hours or more (STRETCH_N
 messages or more), with at least IN_COVER of those positions covered, while land stations hear other ships around its
@@ -75,16 +77,26 @@ def inside_12nm(lat: float, lon: float) -> bool:
     return _INNER[0].contains(Point(lon, lat))
 
 
+def open_sea(lat: float, lon: float) -> bool:
+    """Outside Norway's territorial and inner waters, and not on land (the sea scan's land mask, src/radar.py)."""
+    from src import radar
+    return radar.on_water(lat, lon) and not inside_12nm(lat, lon)
+
+
 def empty() -> dict:
-    return {'v': 2, 'cells': {}, 'ships': {}, 'flags': {}, 'ended': {}}
+    return {'v': 3, 'cells': {}, 'ships': {}, 'flags': {}, 'ended': {}}
 
 
 def load() -> dict:
     try:
         state = json.loads(STATE.read_text()) if STATE.exists() else requests.get(STATE_URL, timeout=30).json()
-        return state if state.get('v') == 2 else empty()
     except Exception:
         return empty()
+    if state.get('v') == 2:                    # v3 counts positions on land as not open sea: restart every stretch and flag
+        for ship in state['ships'].values():   # under the new rule; the coverage counts stay
+            ship[3] = None
+        state['flags'], state['v'] = {}, 3
+    return state if state.get('v') == 3 else empty()
 
 
 def covered(state: dict, lat: float, lon: float, now_min: int) -> bool:
@@ -133,7 +145,7 @@ def process(state: dict, msg: dict, now_min: int) -> None:
         return
     s = ship[3] = ship[3] or [t, 0, 0, t, []]                           # [start, messages, covered, last, positions]
     s[1] += 1
-    s[2] += (not inside_12nm(lat, lon)) and covered(state, lat, lon, now_min)
+    s[2] += open_sea(lat, lon) and covered(state, lat, lon, now_min)
     s[3] = t
     s[4] = (s[4] + [[round(lat, 4), round(lon, 4), t]])[-KEEP_POSITIONS:]
     class_a = (msg.get('reportClass') or 'A') == 'A'
