@@ -108,6 +108,9 @@ jobs:
           keep |= {r['image'] for c in json.load(open('data/cases.json'))['cases'] for r in c.get('satellite_checks', []) + c.get('checks', []) if r.get('image')}
           if os.path.exists('data/verified.json'):
               keep |= {r['image'] for s in json.load(open('data/verified.json')).values() for r in s['checks'] if r.get('image')}
+          import glob      # the sea scan's 10 m look at objects without AIS (scripts/scan.py confirm)
+          for f in glob.glob('data/detections/*.json'):
+              keep |= {o['check10']['image'] for p in json.load(open(f))['passes'] for o in p['detections'] if (o.get('check10') or {}).get('image')}
           for f in os.listdir('/tmp/ri'):
               if f not in keep:
                   os.remove(os.path.join('/tmp/ri', f))
