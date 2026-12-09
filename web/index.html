@@ -105,7 +105,13 @@
   #map.replaying #replay { display:flex; }
   #replay button, #replay select { white-space:nowrap; background:none; border:1px solid var(--line); color:var(--fg); border-radius:4px; padding:3px 10px; font:inherit; cursor:pointer; }
   #replay select option { background:var(--panel); }
-  #replay input { width:min(380px, 34vw); accent-color:#c9ccd1; } #replay .rt { min-width:150px; white-space:nowrap; font-variant-numeric:tabular-nums; }
+  #replay input { width:min(380px, 34vw); accent-color:#c9ccd1; }
+  #rclock { position:absolute; top:12px; left:50%; transform:translateX(-50%); z-index:1000; display:none; pointer-events:none; text-align:center;
+            background:rgba(24,25,27,.9); border:1px solid var(--line); border-radius:6px; padding:6px 16px 7px; color:var(--fg);
+            font-variant-numeric:tabular-nums; white-space:nowrap; }
+  #map.replaying #rclock { display:block; }
+  #rclock .t { font-size:30px; font-weight:500; line-height:1.1; } #rclock .t small { font-size:14px; font-weight:400; color:var(--muted); margin-left:5px; }
+  #rclock .d { font-size:14px; color:var(--muted); margin-top:1px; }
   .echo-mark { width:9px; height:9px; box-sizing:border-box; border:1.5px solid var(--alert); transform:rotate(45deg); opacity:.85; }
   #map.replaying .leaflet-marker-icon.ship, #map.replaying .fring, #map.replaying .stag, #map.replaying .echo { display:none; } #map.replaying .trk { display:none; }   /* replay: each ship draws its track as it goes (.rtrail) */
   #map.notracks .rtrail { display:none; }
@@ -175,7 +181,8 @@
     main { grid-template-columns:1fr; height:auto; }
     main > #findings { order:-2; padding:0 18px 16px; }          /* moved here by script: findings above the map */
     #replay { left:8px; right:8px; transform:none; flex-wrap:wrap; gap:6px 8px; bottom:30px; font-size:12px; padding:6px 8px; }
-    #replay input { width:100%; order:5; } #replay button, #replay select { padding:2px 8px; } #replay .rt { min-width:0; }
+    #replay input { width:100%; order:5; } #replay button, #replay select { padding:2px 8px; }
+    #rclock { top:10px; left:10px; transform:none; text-align:left; padding:4px 10px 5px; } #rclock .t { font-size:22px; } #rclock .d { font-size:12px; }
     #rinset { top:10px; right:56px; width:132px; } #rinset .card:nth-child(2) { display:none; } #rinset .cap { font-size:10.5px; }
     .legend { font-size:12px; } .legend .key { display:none; } #map.replaying .legend { display:none; }
     .legend .long { display:none; } .legend .short { display:inline; } .legend .item { padding:1px 8px; } .legend .n { padding-left:10px; }
@@ -907,7 +914,9 @@ const replay = (() => {
   L.DomEvent.disableClickPropagation(inset); L.DomEvent.disableScrollPropagation(inset);
   const zoom = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); zoom.id = 'rzoom'; map.getContainer().appendChild(zoom);
   let cardEvents = [];
-  bar.innerHTML = '<button data-a="play">Pause</button><input type="range" min="0" max="1000" value="0"><span class="rt"></span>' +
+  const clock = L.DomUtil.create('div', '', map.getContainer()); clock.id = 'rclock';      // the replay's date and time, large on the map
+  clock.innerHTML = '<div class="t"></div><div class="d"></div>';
+  bar.innerHTML = '<button data-a="play">Pause</button><input type="range" min="0" max="1000" value="0">' +
                   '<select title="Speed"><option value="90">Slow</option><option value="40" selected>Normal</option><option value="15">Fast</option></select>' +
                   `<button data-a="pics">${picsOn() ? 'Hide pictures' : 'Show pictures'}</button>` +
                   `<button data-a="tracks" data-tracks>${tracksOn() ? 'Hide tracks' : 'Show tracks'}</button><button data-a="close">Close</button>`;
@@ -918,8 +927,9 @@ const replay = (() => {
                           picsBtn.textContent = on ? 'Hide pictures' : 'Show pictures'; };
   picsBtn.onclick = () => setPics(!picsOn());
   setPics(picsOn());
-  const [playBtn, slider, label, speed, closeBtn] = [bar.querySelector('[data-a=play]'), bar.querySelector('input'), bar.querySelector('.rt'),
-                                                       bar.querySelector('select'), bar.querySelector('[data-a=close]')];
+  const [playBtn, slider, speed, closeBtn] = [bar.querySelector('[data-a=play]'), bar.querySelector('input'),
+                                              bar.querySelector('select'), bar.querySelector('[data-a=close]')];
+  const [clockT, clockD] = clock.children;
   let ships = [], events = [], t0 = 0, t1 = 0, now = 0, playing = false, last = 0, holdUntil = 0, shown = '';
   const PAUSE_MS = 1800;                                      // playback stops this long on each radar image
   const GAP = 6 * 3600e3, HOLD = 9 * 3600e3;                 // no line across gaps over 6 h; radar images stay on screen 9 h
@@ -1011,7 +1021,9 @@ const replay = (() => {
     };
   }
   function draw() {
-    label.textContent = utc(new Date(now).toISOString());
+    const d = new Date(now);
+    clockT.innerHTML = `${d.toISOString().slice(11, 16)}<small>UTC</small>`;
+    clockD.textContent = d.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
     slider.value = Math.round((now - t0) / (t1 - t0) * 1000);
     const at = strength(now), fresh = [];
     events.forEach(e => {
