@@ -885,7 +885,7 @@
     "name": "Polar Express",
     "km": 378.0
    },
-   "status": "noted",
+   "status": "ended",
    "back": null,
    "moved_km": null,
    "heard_nearby": null,
@@ -895,7 +895,7 @@
    "notified": {
     "opened": true,
     "radar": 0,
-    "closed": false
+    "closed": true
    },
    "satellite_checks": [
     {
@@ -1367,11 +1367,32 @@
        }
       ]
      }
+    },
+    {
+     "time": "2026-12-10T16:23:29Z",
+     "ais": {
+      "lat": 69.9761,
+      "lon": 15.372
+     },
+     "bbox": [
+      15.08,
+      69.8761,
+      15.664,
+      70.0761
+     ],
+     "scene": "S1D_IW_GRDH_1SDV_20261210T162329_20261210T162354_005845_00B43E_63FE_COG.SAFE",
+     "verdict": "confirmed",
+     "km": 0.31,
+     "image": "verify-352005562-20261210T162329Z.png",
+     "sea": {
+      "wave_m": 3.0,
+      "wind_ms": 9
+     }
     }
    ],
    "last": {
-    "lat": 72.41488,
-    "lon": 30.64853,
+    "lat": 69.9761,
+    "lon": 15.372,
     "speed": 0.7,
     "course": 53.3
    },
@@ -1636,7 +1657,11 @@
      },
      "text": "2026-12-07 15:09 UTC: radar saw the ship not on AIS beside KV BARENTSHAV (AST-2026-007) 13 nm from where this ship was last on its own track, before its AIS position jumped, on 2026-11-28. Radar measured that ship at 50 to 140 m; this ship is 225 m long. In the 2 hours around that image, land stations received 311 positions from 6 ships near there and none from this ship, whose 10 positions came through satellites: its transmitter was not on that ship."
     }
-   ]
+   ],
+   "ended": {
+    "time": "2026-12-10T16:23:29Z",
+    "reason": "Radar shows a ship at its AIS position again"
+   }
   },
   {
    "id": "667002336-infra-20261125T0555",
