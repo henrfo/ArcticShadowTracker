@@ -5,12 +5,15 @@ A ship on radar that is not on AIS, keeping close to a ship that is.
 Found by the sea scan (scripts/scan.py): on 2026-12-04 and 2026-12-07 an object without AIS lay 1 nm from the
 coast guard ship KV BARENTSHAV. Every radar pass along that ship's AIS track then showed it on six passes in a row.
 
-    python scripts/beside.py --ship 259317000 --since 2026-11-28 [--write]   # every pass since a date; opens a case
+    python scripts/beside.py --ship MMSI --since 2026-11-28     # every pass since a date, printed only
     python scripts/beside.py --follow           # radar job: new passes for open cases, then ships the sea scan queued
 
 The sea scan (scripts/scan.py --job) queues a ship on AIS when an object without AIS lies 0.6 to 2.7 nm from it
 (data/beside_queue.json). Each run looks along up to QUEUE_PER_RUN queued ships' tracks, QUEUE_LOOKBACK_DAYS back,
-and opens a case when the other ship is there on two passes or more. Nobody needs to run anything by hand.
+and opens a case when the other ship is there on two passes or more. Only this
+job opens cases: --ship prints what it sees and saves nothing, so no ship can be picked by hand.
+Blind test 2026-12-20: the sea scan and this queue run on the AIS and radar of 7-8 December with an empty store and no
+ship named queued two ships and opened one case, the one above; the other object was a fixed structure.
 
 For each pass over the AIS ship: a box BOX_KM across at 10 m, both radar channels. An object counts as another
 ship when it is NEAR_KM to FAR_KM from the AIS position, shows in both channels (VH and VV well above the sea) and
@@ -259,22 +262,14 @@ def from_queue(cases: list, cop: str, bw: str, now: datetime) -> int:
     return looked
 
 
-def create(mmsi: str, since: datetime, write: bool) -> int:
+def report(mmsi: str, since: datetime) -> int:
+    """Every pass along one ship's track, printed. Saves nothing: only the job opens cases."""
     now = datetime.now(timezone.utc)
     cop, bw = copernicus.get_token(), barentswatch.get_token()
     ship = vw.ship_details(bw, mmsi)
-    cases = case_store.load()
-    case = next((c for c in cases if c.get('kind') == 'no_ais' and (c.get('beside') or {}).get('mmsi') == str(mmsi)), None)
-    checks = sorted((case['checks'] if case else []) + checks_since(cop, bw, mmsi, since, now, case['checks'] if case else []),
-                    key=lambda c: c['time'])
+    checks = checks_since(cop, bw, mmsi, since, now, [])
     seen = [c for c in checks if c['result'] == 'beside']
     print(f"{ship['name']}: another ship beside it on {len(seen)} of {len(checks)} passes; {vw.SPENT[0]:.0f} satellite units")
-    if write and len(seen) >= 2 and not moves(seen):
-        print("not opened: the object came back to the same spot, or lay inside 12 nm (a fixed structure or a small boat)")
-    elif write and len(seen) >= 2:
-        case = open_case(cases, ship, checks)
-        case_store.save(cases)
-        print(f"case {case.get('ref')} saved")
     return 0
 
 
@@ -339,4 +334,4 @@ if __name__ == '__main__':
     if '--follow' in sys.argv:
         sys.exit(follow())
     args = dict(zip(sys.argv[1:], sys.argv[2:]))
-    sys.exit(create(args['--ship'], vw.parse(args['--since'][:10] + 'T00:00:00+00:00'), '--write' in sys.argv))
+    sys.exit(report(args['--ship'], vw.parse(args['--since'][:10] + 'T00:00:00+00:00')))

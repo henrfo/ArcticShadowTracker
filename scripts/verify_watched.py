@@ -21,9 +21,12 @@ Measured 2026-12-07: 81 of 81 checks of ships known to be there found them.
 
 Results: data/verified.json (per ship, last checks). Cases: data/cases.json. Quota used: data/units.json.
 
-One ship, every pass since a date (BarentsWatch keeps 14 days of AIS):
+Only this job opens cases. Blind test 2026-12-20: run every 3 h on the AIS of 7-8 December with empty records and no ship
+named, it made 69 checks, 66 of them found the ship, and the 3 misses were all JASMINE 8: one case, no false one.
 
-    python scripts/verify_watched.py --ship 352005562 --since 2026-11-25 [--write]
+One ship, every pass since a date, printed only (BarentsWatch keeps 14 days of AIS):
+
+    python scripts/verify_watched.py --ship MMSI --since 2026-11-25
 """
 
 import json
@@ -318,24 +321,14 @@ def record_case(cases: list, ship: dict, checks: list, pts: list, need: int = NE
     return case
 
 
-def check_ship(mmsi: str, since: datetime, write: bool) -> int:
+def check_ship(mmsi: str, since: datetime) -> int:
+    """Every pass over one ship's AIS position, printed. Saves nothing: only the job opens cases."""
     now = datetime.now(timezone.utc)
     cop, bw = copernicus.get_token(), barentswatch.get_token()
     ship = ship_details(bw, mmsi)
-    cases = case_store.load()
-    old = next((c for c in cases if c.get('kind') == 'position_unconfirmed' and c['mmsi'] == ship['mmsi']), None)
-    have = old['satellite_checks'] if old else []
-    checks, pts = new_checks(cop, bw, ship, since, now, have, budget=60)
-    checks = sorted(have + checks, key=lambda c: c['time'])
+    checks, _ = new_checks(cop, bw, ship, since, now, [], budget=60)
     print(f"{ship['name']}: {sum(c['verdict'] == 'confirmed' for c in checks)} images with the ship at its AIS position, "
           f"{sum(c['verdict'] == 'not_found' for c in checks)} without")
-    if write:
-        case = record_case(cases, ship, checks, pts)
-        if case:
-            case_store.save(cases)
-            print(f"case {case.get('ref')} saved")
-        else:
-            print("no case: the last two usable images do not both lack the ship")
     return 0
 
 
@@ -512,6 +505,5 @@ if __name__ == '__main__':
         sys.exit(enrich(sys.argv[sys.argv.index('--enrich') + 1]))
     if '--ship' in sys.argv:
         args = dict(zip(sys.argv[1::1], sys.argv[2::1]))
-        sys.exit(check_ship(args['--ship'], parse(args.get('--since', iso(datetime.now(timezone.utc) - timedelta(days=13)))[:10] + 'T00:00:00+00:00'),
-                            '--write' in sys.argv))
+        sys.exit(check_ship(args['--ship'], parse(args.get('--since', iso(datetime.now(timezone.utc) - timedelta(days=13)))[:10] + 'T00:00:00+00:00')))
     sys.exit(main())
