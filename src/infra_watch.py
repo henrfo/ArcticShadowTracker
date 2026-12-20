@@ -113,6 +113,19 @@ def _context(pts, start: datetime, end: datetime, times=None) -> dict:
     return {'speed_before': before, 'speed_after': after, 'stopped_after': moored}
 
 
+def union_minutes(spans) -> int:
+    """Minutes covered by the spans; overlapping ones count once."""
+    total, cur = 0.0, None
+    for a, b in sorted(spans):
+        if cur and a <= cur[1]:
+            cur = (cur[0], max(cur[1], b))
+        else:
+            if cur: total += (cur[1] - cur[0]).total_seconds()
+            cur = (a, b)
+    if cur: total += (cur[1] - cur[0]).total_seconds()
+    return round(total / 60)
+
+
 def find_events(ship: dict, track: list) -> list:
     pts = _clean([p for p in sorted(track, key=lambda p: p['msgtime']) if p.get('latitude') is not None])
     if len(pts) < 10:
@@ -190,21 +203,11 @@ def find_events(ship: dict, track: list) -> list:
             merged[-1]['slow_spans'].append((e['start'], e['end']))
             merged[-1]['slow_speeds'] += [q.get('speedOverGround') or 0 for q in e['pts']]
 
-    def union_minutes(spans):          # overlapping slow periods count once
-        total, cur = 0.0, None
-        for a, b in sorted(spans):
-            if cur and a <= cur[1]:
-                cur = (cur[0], max(cur[1], b))
-            else:
-                if cur: total += (cur[1] - cur[0]).total_seconds()
-                cur = (a, b)
-        if cur: total += (cur[1] - cur[0]).total_seconds()
-        return round(total / 60)
-
     out = []
     for e in merged:
         speeds = e['slow_speeds'] or [q.get('speedOverGround') or 0 for q in e['pts']]   # speeds while slow over the line
         first = e['pts'][0]
+        shown = e['pts'][::max(len(e['pts']) // 60, 1)]
         out.append({
             'mmsi': ship['mmsi'], 'name': ship['name'], 'watch': ship['watch'], 'country': ship['country'],
             'imo': ship.get('imo'), 'ship_type': ship.get('ship_type'), 'length_m': ship.get('length_m'),
@@ -217,7 +220,10 @@ def find_events(ship: dict, track: list) -> list:
             'from_kn': e.get('from_kn'), 'crossings': e.get('crossings'),
             'nav_status': sorted({q.get('navigationalStatus') for q in e['pts'] if q.get('navigationalStatus') is not None}),
             'position': {'lat': round(first['latitude'], 4), 'lon': round(first['longitude'], 4)},
-            'track': [[round(q['latitude'], 4), round(q['longitude'], 4)] for q in e['pts'][::max(len(e['pts']) // 60, 1)]],
+            'track': [[round(q['latitude'], 4), round(q['longitude'], 4)] for q in shown],
+            # times behind 'track' and 'slow_minutes', so src/cases.py can add the new part to an event it already has
+            'track_times': [_t(q['msgtime']).strftime('%Y-%m-%dT%H:%M:%SZ') for q in shown],
+            'slow_spans': [[t.strftime('%Y-%m-%dT%H:%M:%SZ') for t in span] for span in e['slow_spans']],
             **_context(pts, e['start'], e['end'], times),
         })
     return out

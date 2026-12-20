@@ -693,10 +693,10 @@ function caseRow(c, mode = 'log') {
     const page = el('a', null, 'Finding page'); page.href = `finding/${c.ref}.html`; page.onclick = e => e.stopPropagation();
     extra = el('span'); extra.append(page, ' · ', printLink);
   }
-  more.appendChild(idLine('#case=' + encodeURIComponent(ref), [c.ref, c.mmsi && `MMSI ${c.mmsi}`, c.imo && `IMO ${c.imo}`], extra));
+  more.appendChild(idLine('#case=' + encodeURIComponent(ref), [c.ref, c.merged_refs?.length && `includes ${c.merged_refs.join(', ')}`, c.mmsi && `MMSI ${c.mmsi}`, c.imo && `IMO ${c.imo}`], extra));
   r.appendChild(more);
-  r.dataset.case = c.id; r.dataset.ref = c.ref || '';
-  r.dataset.search = [c.name, c.mmsi, c.imo, c.ref, c.beside?.name].join(' ').toUpperCase();
+  r.dataset.case = c.id; r.dataset.ref = c.ref || ''; r.dataset.merged = (c.merged_refs || []).join(' ');
+  r.dataset.search = [c.name, c.mmsi, c.imo, c.ref, ...(c.merged_refs || []), c.beside?.name].join(' ').toUpperCase();
   r.onclick = () => { activate(r, () => showCase(c)); history.replaceState(null, '', '#case=' + encodeURIComponent(ref)); };
   return r;
 }
@@ -911,7 +911,7 @@ function openLink() {           // #case=<id> or #ship=<mmsi>
   const m = location.hash.match(/^#(case|ship)=(.+)$/);
   if (!m) return;
   const v = decodeURIComponent(m[2]);
-  const r = document.querySelector(m[1] === 'case' ? `.row[data-ref="${CSS.escape(v)}"], .row[data-case="${CSS.escape(v)}"]`
+  const r = document.querySelector(m[1] === 'case' ? `.row[data-ref="${CSS.escape(v)}"], .row[data-case="${CSS.escape(v)}"], .row[data-merged~="${CSS.escape(v)}"]`
                                                      : `#list .row[data-mmsi="${CSS.escape(v)}"]`);
   if (r) { r.click(); r.scrollIntoView({ block: 'center' }); }
   else if (m[1] === 'ship' && SEEN[v]) { $('q').value = SEEN[v].name; search(); }      // left the area: say when it was here

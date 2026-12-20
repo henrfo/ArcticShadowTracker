@@ -9,7 +9,7 @@ import json
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from src import infrastructure
+from src import infra_watch, infrastructure
 
 CASES_PATH = Path(__file__).parent.parent / 'data' / 'cases.json'
 LOST_AFTER_DAYS = 7
@@ -23,8 +23,10 @@ def assign_refs(cases: list) -> None:
     """Case numbers AST-<year>-<NNN>, given once in the order cases are saved (by time within a batch)."""
     top = {}
     for c in cases:
-        if c.get('ref'):
-            _, y, n = c['ref'].split('-')
+        for ref in [c.get('ref'), *c.get('merged_refs', [])]:      # a merged number is never given out again
+            if not ref:
+                continue
+            _, y, n = ref.split('-')
             top[y] = max(top.get(y, 0), int(n))
     for c in sorted((c for c in cases if not c.get('ref')), key=lambda c: c['since']):
         y = c['since'][:4]
@@ -80,31 +82,86 @@ def update_from_events(cases: list, ships: list, events: list, now: datetime) ->
     return changes
 
 
+INFRA_FIELDS = ('types', 'lines', 'line_kinds', 'minutes', 'slow_minutes', 'speed_min', 'speed_max', 'from_kn',
+                'crossings', 'nav_status', 'track', 'speed_before', 'speed_after', 'stopped_after')
+
+
+def _time(s: str) -> datetime:
+    return datetime.fromisoformat(s.replace('Z', '+00:00'))
+
+
+def _infra_case(cases: list, e: dict):
+    """The entry this event already has: same ship, overlapping or within MERGE_H hours (the detector's own rule for one
+    event). Not its start time: the detector sees 48 h, so an old event's start moves forward on every run."""
+    gap = timedelta(hours=infra_watch.MERGE_H)
+    same = [c for c in cases if c.get('kind') == 'over_infrastructure' and c['mmsi'] == e['mmsi']
+            and _time(e['start']) <= _time(c['end']) + gap and _time(e['end']) >= _time(c['since']) - gap]
+    return min(same, key=lambda c: c['since'], default=None)
+
+
+def _later_part(case: dict, e: dict) -> dict:
+    """Fields of an entry whose beginning the detector no longer sees: what is stored stays, what came after is added."""
+    if e['end'] <= case['end']:
+        return {}
+    end = _time(case['end'])
+    spans = [(max(_time(a), end), _time(b)) for a, b in e['slow_spans'] if _time(b) > end]
+    return {
+        'end': e['end'], 'minutes': round((_time(e['end']) - _time(case['since'])).total_seconds() / 60),
+        'slow_minutes': case['slow_minutes'] + infra_watch.union_minutes(spans),
+        **{k: sorted({*case[k], *e[k]}) for k in ('types', 'lines', 'line_kinds', 'nav_status')},
+        'speed_min': min(case['speed_min'], e['speed_min']), 'speed_max': max(case['speed_max'], e['speed_max']),
+        'from_kn': case['from_kn'] or e['from_kn'], 'crossings': max(case['crossings'] or 0, e['crossings'] or 0) or None,
+        'track': case['track'] + [p for p, t in zip(e['track'], e['track_times']) if _time(t) > end],
+        'speed_after': e['speed_after'], 'stopped_after': e['stopped_after'],
+    }
+
+
+def merge_infra(cases: list) -> int:
+    """Fold an entry that lies wholly inside another of the same ship into it. The one that began first keeps its number;
+    the other's number is kept in 'merged_refs', so old links still open it."""
+    infra = sorted((c for c in cases if c.get('kind') == 'over_infrastructure'), key=lambda c: (c['since'], c.get('ref') or ''))
+    gone = []
+    for i, c in enumerate(infra):
+        if any(c is g for g in gone):
+            continue
+        for d in infra[i + 1:]:
+            if d['mmsi'] != c['mmsi'] or d['end'] > c['end'] or d['status'] != 'noted' or d.get('issue') or any(d is g for g in gone):
+                continue
+            c['merged_refs'] = sorted({*c.get('merged_refs', []), *d.get('merged_refs', []), *([d['ref']] if d.get('ref') else [])})
+            have = {x['time'] for x in c['satellite_checks']}
+            c['satellite_checks'] += [x for x in d['satellite_checks'] if x['time'] not in have]
+            gone.append(d)
+    cases[:] = [c for c in cases if not any(c is g for g in gone)]
+    return len(gone)
+
+
 def update_from_infra(cases: list, events: list) -> int:
-    """Cases of kind 'over_infrastructure' from src/infra_watch.py events."""
-    by_id = {c['id']: c for c in cases}
+    """Cases of kind 'over_infrastructure' from src/infra_watch.py events, one per event."""
     changes = 0
     for e in events:
-        case_id = f"{e['mmsi']}-infra-{e['start'][:16].replace('-', '').replace(':', '')}"
-        fields = {k: e[k] for k in ('types', 'lines', 'line_kinds', 'minutes', 'slow_minutes', 'speed_min', 'speed_max', 'from_kn',
-                                    'crossings', 'nav_status', 'track', 'speed_before', 'speed_after', 'stopped_after')}
-        if case_id in by_id:
-            if any(by_id[case_id].get(k) != v for k, v in fields.items()):
-                by_id[case_id].update(fields, end=e['end'])
+        fields = {k: e[k] for k in INFRA_FIELDS}
+        case = _infra_case(cases, e)
+        if case:
+            new = {**fields, 'end': e['end']} if e['start'] <= case['since'] else _later_part(case, e)
+            if e['start'] < case['since']:
+                new.update(since=e['start'], last={**e['position'], 'speed': e['speed_min'], 'course': None},
+                           near=infrastructure.nearest(e['position']['lat'], e['position']['lon']))
+            if any(case.get(k) != v for k, v in new.items()):
+                case.update(new)
                 changes += 1
             continue
-        case = {'id': case_id, 'kind': 'over_infrastructure', 'mmsi': e['mmsi'], 'imo': e.get('imo'), 'name': e['name'],
-                'watch': e['watch'], 'country': e['country'], 'ship_type': e.get('ship_type'), 'length_m': e.get('length_m'),
-                'destination': e.get('destination'), 'sanction_sources': e.get('sanction_sources'),
-                'since': e['start'], 'end': e['end'], 'last': {**e['position'], 'speed': e['speed_min'], 'course': None},
-                'near': infrastructure.nearest(e['position']['lat'], e['position']['lon']),
-                'status': 'noted', 'back': None, 'moved_km': None, 'heard_nearby': None, 'zone': None,
-                'radar': [], 'satellite_checks': [], 'issue': None,
-                'notified': {'opened': False, 'radar': 0, 'closed': False}, **fields}
-        cases.append(case)
-        by_id[case_id] = case
+        cases.append({
+            'id': f"{e['mmsi']}-infra-{e['start'][:16].replace('-', '').replace(':', '')}",
+            'kind': 'over_infrastructure', 'mmsi': e['mmsi'], 'imo': e.get('imo'), 'name': e['name'],
+            'watch': e['watch'], 'country': e['country'], 'ship_type': e.get('ship_type'), 'length_m': e.get('length_m'),
+            'destination': e.get('destination'), 'sanction_sources': e.get('sanction_sources'),
+            'since': e['start'], 'end': e['end'], 'last': {**e['position'], 'speed': e['speed_min'], 'course': None},
+            'near': infrastructure.nearest(e['position']['lat'], e['position']['lon']),
+            'status': 'noted', 'back': None, 'moved_km': None, 'heard_nearby': None, 'zone': None,
+            'radar': [], 'satellite_checks': [], 'issue': None,
+            'notified': {'opened': False, 'radar': 0, 'closed': False}, **fields})
         changes += 1
-    return changes
+    return changes + merge_infra(cases)
 
 
 def update_from_identity(cases: list, ships: list, now: datetime) -> int:
