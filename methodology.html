@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Method · Arctic Shadow Tracker</title>
+<meta name="description" content="How Arctic Shadow Tracker compares satellite radar images with where ships say they are, and what it publishes.">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<style>
+  @font-face { font-family:'Inter'; src:url(fonts/inter-latin-wght.woff2) format('woff2'); font-weight:100 900; font-display:swap; }
+  :root { --bg:#121314; --fg:#e4e5e6; --muted:#8a8e93; --line:#25272a; --panel:#18191b; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:15px/1.6 Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+         -webkit-font-smoothing:antialiased; }
+  header { display:flex; justify-content:space-between; align-items:center; padding:22px 36px; border-bottom:1px solid var(--line); }
+  header a { color:var(--fg); text-decoration:none; font-weight:650; font-size:18px; display:flex; align-items:center; gap:10px; }
+  header nav a { font-weight:400; font-size:14px; color:var(--muted); } header nav a:hover { color:var(--fg); }
+  main { max-width:780px; margin:0 auto; padding:36px 28px 80px; }
+  h1 { font-size:26px; font-weight:650; letter-spacing:-.01em; margin:0 0 6px; }
+  .meta { color:var(--muted); font-size:13px; margin-bottom:28px; }
+  h2 { font-size:12px; font-weight:600; letter-spacing:.12em; text-transform:uppercase; color:var(--muted);
+       margin:40px 0 10px; padding-bottom:8px; border-bottom:1px solid var(--line); }
+  h3 { font-size:15px; font-weight:600; margin:24px 0 6px; }
+  p, li { color:#cfd1d4; } a { color:var(--fg); }
+  table { width:100%; border-collapse:collapse; font-size:13.5px; margin:8px 0 4px; }
+  th { text-align:left; font-weight:600; color:var(--muted); font-size:12px; border-bottom:1px solid var(--line); padding:6px 10px 6px 0; }
+  td { border-bottom:1px solid var(--line); padding:7px 10px 7px 0; vertical-align:top; color:#cfd1d4; }
+  td:first-child { color:var(--fg); white-space:nowrap; }
+  .note { color:var(--muted); font-size:13.5px; }
+  footer { border-top:1px solid var(--line); padding:14px 36px; color:var(--muted); font-size:12px; }
+  footer a { color:var(--muted); }
+</style>
+</head>
+<body>
+<header>
+  <a href="./">Arctic Shadow Tracker</a>
+  <nav><a href="./">Map</a></nav>
+</header>
+<main>
+<h1>Method</h1>
+<div class="meta">Distances in nautical miles (nm), times in UTC</div>
+<p>Ships broadcast where they are over AIS. The Sentinel-1 satellites take radar images that show ships at night and
+through cloud. This site compares the two, and publishes where they disagree.</p>
+
+<h2>What is published</h2>
+<p><b>Findings</b>: radar contradicts AIS.</p>
+<ul>
+  <li>No ship at a ship's AIS position in two radar images in a row (three for ships not on a sanctions list), while radar
+      finds the other ships in the same images.</li>
+  <li>A ship that is not on AIS, keeping close to one that is, in two radar images or more.</li>
+</ul>
+<p>A finding ends when radar shows the ship at its AIS position again, or when there are no new images. Each finding has
+its own page with every image.</p>
+<p><b>Log</b>: weaker signals without a radar image: AIS gaps, slowdowns over subsea cables and pipelines, identity
+errors.</p>
+<p><b>Ships not on AIS</b>, on the map for 7 days: in five sea areas, every radar pass is compared with the ships on AIS
+at that minute. An echo outside 12 nm that no ship on AIS explains is looked at again at 10 m. It is shown when it is
+bright in both radar channels, as a hull is, and at most 400 m long. Radar does not show whose ship it is, and warships
+need not carry AIS.</p>
+
+<h2>Which ships</h2>
+<p>Ships on sanctions and shadow-fleet lists (matched by IMO number), Russian and Chinese ships, and Norwegian military and
+police ships for context. Cargo ships and tankers of 100 m or more are checked against radar whatever their flag. Other
+ships on AIS are shown as faint dots.</p>
+
+<h2>How a finding is checked</h2>
+<ul>
+  <li><b>Other ships in the same image.</b> For every image without the ship: did radar find the nearest other ships?</li>
+  <li><b>Sea state.</b> Wave height and wind at the spot and hour; radar sees ships less well in rough sea.</li>
+  <li><b>Who hears the ship.</b> Norwegian land stations hear ships out to about 40 to 70 nm. If they stop hearing a ship
+      while they hear others where it claims to be, its signal does not come from there. When they hear it again, the
+      silence stays on the record with its start and end.</li>
+  <li><b>Its track.</b> Real GPS positions jitter by a few metres. A track that does not is computed.</li>
+  <li><b>Other findings.</b> When radar sees one finding's ship within 30 km of where another finding's ship was last at
+      a true position, within 14 days, both say so, with who heard that ship's signal at the time and the length radar
+      measured beside the other ship's length on AIS.</li>
+  <li><b>The original image.</b> Each picture names its Sentinel-1 scene and links to it in Copernicus Browser.</li>
+</ul>
+
+<h2>Limits</h2>
+<ul>
+  <li>Sentinel-1 does not image every place every day, and misses small ships.</li>
+  <li>Ships without AIS are searched for in five areas, not in all Norwegian waters.</li>
+  <li>Radar does not show whose ship an echo is.</li>
+  <li>Positions that cannot be true (courses over 360&deg;, impossible speeds) are left off the map.</li>
+  <li>GPS interference is measured by aircraft, so there is none to show where no aircraft fly.</li>
+</ul>
+
+<h2>Sources</h2>
+<table>
+  <tr><th>Source</th><th>Used for</th><th>Licence</th></tr>
+  <tr><td>BarentsWatch AIS</td><td>Positions and tracks (Norwegian Coastal Administration)</td><td>NLOD</td></tr>
+  <tr><td>Kystdatahuset</td><td>AIS for whole areas, and the look back over 2026</td><td>NLOD</td></tr>
+  <tr><td>Danish Maritime Authority</td><td>AIS cross-check south of 60&deg;N</td><td>As published</td></tr>
+  <tr><td>Copernicus Sentinel-1</td><td>Radar images</td><td>Copernicus licence</td></tr>
+  <tr><td>OpenSanctions</td><td>Sanctions and shadow-fleet lists</td><td>CC BY-NC 4.0</td></tr>
+  <tr><td>Global Fishing Watch</td><td>Earlier names, flags and owners of finding ships</td><td>Non-commercial</td></tr>
+  <tr><td>Open-Meteo</td><td>Waves and wind</td><td>CC BY 4.0</td></tr>
+  <tr><td>gpsjam.org</td><td>GPS interference reported by aircraft</td><td>Credit gpsjam.org</td></tr>
+  <tr><td>Map layers</td><td>Cables (TeleGeography), pipelines (EMODnet), zones (Kartverket), airports (OurAirports)</td><td>As published</td></tr>
+</table>
+
+<h2 id="data">Data</h2>
+<p><a href="ships.csv">ships.csv</a> · <a href="ships.geojson">ships.geojson</a> · <a href="cases.csv">cases.csv</a> ·
+<a href="cases.geojson">cases.geojson</a> · <a href="feed.xml">feed.xml</a> ·
+<a href="https://github.com/henrfo/ArcticShadowTracker/tree/radar-images">radar pictures</a>. Non-commercial use (the
+sanctions fields). Contains modified Copernicus Sentinel data 2026.</p>
+
+<h2>Corrections</h2>
+<p>A finding that turns out wrong is set aside, not deleted, and stays in the log with the reason.</p>
+<table id="corrections">
+  <tr><th>Case</th><th>What was wrong</th></tr>
+</table>
+<p id="corrections-none" class="note" hidden>The list is in <a href="cases.json">cases.json</a> (status and reason of every case).</p>
+<script>
+fetch('cases.json', { cache: 'no-store' }).then(r => r.json()).then(d => {
+  const t = document.getElementById('corrections'), rows = new Map();
+  d.cases.filter(c => c.ref && (c.status === 'set_aside' || c.status === 'cleared'))
+    .sort((a, b) => a.ref.localeCompare(b.ref))
+    .forEach(c => {
+      const why = c.status === 'set_aside' ? (c.set_aside?.reason || 'Set aside.')
+        : `${c.cleared?.note || ''} Cleared${c.cleared?.by ? ' (' + c.cleared.by + ')' : ''}.`.trim();
+      rows.set(why, [...(rows.get(why) || []), c.ref]);
+    });
+  rows.forEach((refs, why) => {
+    const tr = t.insertRow(), a = tr.insertCell(), b = tr.insertCell();
+    a.textContent = refs.join(', '); b.textContent = why;
+  });
+}).catch(() => { document.getElementById('corrections-none').hidden = false; });
+</script>
+</main>
+<footer>Arctic Shadow Tracker · <a href="https://github.com/henrfo/ArcticShadowTracker">Source</a> ·
+  <a href="https://bsky.app/profile/arcticshadowtrack.bsky.social">Bluesky</a> ·
+  <a href="https://github.com/henrfo/ArcticShadowTracker/issues/new">Contact</a></footer>
+</body>
+</html>
