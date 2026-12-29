@@ -26,7 +26,7 @@ State: data/radio.json, published with the site and read back from it, not commi
 
 import json
 import math
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from pathlib import Path
 
 import requests
@@ -65,14 +65,20 @@ _INNER = []
 
 
 def inside_12nm(lat: float, lon: float) -> bool:
-    """Inside Norway's territorial waters or its baseline (fjords): the territorial-waters polygon with its holes filled."""
+    """Inside Norway's territorial waters or its baseline (fjords): the territorial-waters polygon joined with the land, with
+    the holes filled. The land is needed: without it Tysfjord, Lyngen and Trondheimsfjorden count as open sea."""
     if not _INNER:
         from shapely.geometry import Polygon
         from shapely.ops import unary_union
         from shapely.prepared import prep
-        from src import zones
+        from shapely.geometry import box, shape
+        from src import radar, zones
         w = zones._data()[0]
-        _INNER.append(prep(unary_union([Polygon(q.exterior) for q in getattr(w, 'geoms', [w])])))
+        land = [shape(f['geometry']) for f in json.loads(radar.LAND_GEOJSON_PATH.read_text())['features']]
+        near = unary_union([g.buffer(0) for g in land]).intersection(box(-12, 56, 36, 82))
+        parts = unary_union([w, near])
+        filled = [Polygon(q.exterior) for q in getattr(parts, 'geoms', [parts]) if q.intersects(w)]
+        _INNER.append(prep(unary_union(filled).difference(near.difference(w))))
     from shapely.geometry import Point
     return _INNER[0].contains(Point(lon, lat))
 
@@ -170,6 +176,8 @@ def prune(state: dict, now_min: int) -> None:
         else:
             del state['cells'][k]
     state['ships'] = {m: s for m, s in state['ships'].items() if now_min - s[0] < FORGET_SHIP_DAYS * 1440}
+    state['flags'] = {m: f for m, f in state['flags'].items()      # gone when not heard at all for that long, or not at sea
+                      if m in state['ships'] and open_sea(*f['last'][:2])}
     state['live'] = {k: v for k, v in state.get('live', {}).items() if now_min - v[0] < 1440}
     state['ended'] = {m: e for m, e in state['ended'].items() if now_min - minutes(e['ended']) < KEEP_ENDED_DAYS * 1440}
 

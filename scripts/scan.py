@@ -73,6 +73,7 @@ MATCH_KM = 0.5               # radar object this close to an AIS ship is that sh
 MATCH_KM_PER_KN = 0.06       # ... plus this per knot: radar draws a moving ship beside its true place (~0.6 km at 10 kn)
 MATCH_DRIFT = 0.5            # ... plus half of what it could have sailed since or until its nearest fix
 MATCH_MAX_KM = 10
+SAME_SHIP_KM = 1.0         # an object this close to the faint spot matched to its nearest AIS ship is that ship (same_ship)
 ONE_SIDED_MAX_MIN = 60       # a ship with fixes on one side only is moved by speed and course, up to this long
 SURE_FIX_MIN = 10            # 'AIS says it is here' for the detection rate: a fix this close to the image time
 FIXED_M = 300                # same spot, for fixed objects (a production ship swings round its mooring)
@@ -376,6 +377,14 @@ def seen_twice(report: dict) -> None:
                 o['seen_twice'] = True
 
 
+def same_ship(o: dict, detections: list) -> bool:
+    """Radar can draw one ship as two spots. When the AIS ship nearest to this object was matched to a spot too faint to be
+    a ship itself, within SAME_SHIP_KM, the object is that ship (2026-12-22: RAINBOW SPIRIT, shown as a ship not on AIS)."""
+    near = (o.get('near_ais') or {}).get('mmsi')
+    return bool(near) and any((q.get('ais') or {}).get('mmsi') == near and not q['ship_sized']
+                              and km(o['lat'], o['lon'], q['lat'], q['lon']) <= SAME_SHIP_KM for q in detections)
+
+
 def classify(store: dict) -> None:
     """Across everything stored for an area: which objects are fixed, which are left over, which were seen twice.
     The 12 nm test is run again on every object, so an object stored under an older rule follows the current one."""
@@ -390,6 +399,9 @@ def classify(store: dict) -> None:
             for o in p['detections']:
                 o['kind'] = 'ais' if o.get('ais') else 'fixed' if o.get('fixed') else 'none'
                 o['ship_sized'] = o['length_m'] >= SHIP_MIN_M and o['peak_db'] >= SHIP_MIN_PEAK_DB
+            for o in p['detections']:
+                if o['kind'] == 'none' and same_ship(o, p['detections']):
+                    o['kind'] = 'ais'
         seen_twice({'passes': hist})
         for p in hist:
             left = [o for o in p['detections'] if o['kind'] == 'none' and o['ship_sized'] and not o['inside_12nm']]
