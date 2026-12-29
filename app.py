@@ -25,7 +25,7 @@ PAGE = Path(__file__).parent / 'web' / 'index.html'
 app = Flask(__name__)
 
 WORKFLOWS = 'https://api.github.com/repos/henrfo/ArcticShadowTracker/actions/workflows'
-JOBS = {'arctic_monitor.yml': 15, 'satellite_monitor.yml': 180}      # minutes between runs
+JOBS = {'arctic_monitor.yml': 15, 'satellite_monitor.yml': 180, 'alarm.yml': 60}      # minutes between runs
 DISPATCH_TOKEN = os.getenv('GH_DISPATCH_TOKEN')
 TIMER = {'on': bool(DISPATCH_TOKEN), 'started': {}, 'error': None, 'machine': os.getenv('FLY_MACHINE_ID')}
 

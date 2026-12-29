@@ -1,0 +1,33 @@
+name: Alarm
+
+# Has a part of the site stopped updating? One GitHub issue (GitHub emails the owner), closed when it works again.
+# Started every hour by the Fly server (app.py). The schedule below is the fallback, for when that server is what stopped.
+
+on:
+  schedule:
+    - cron: '41 * * * *'
+  workflow_dispatch:
+    inputs:
+      test:
+        description: Send a test email (the next run closes the issue)
+        type: boolean
+        default: false
+
+concurrency:
+  group: alarm
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - run: pip install requests
+      - run: python scripts/alarm.py ${{ inputs.test && '--test' || '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
