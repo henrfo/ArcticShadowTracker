@@ -129,8 +129,20 @@ STYLE = (BASE / 'web' / 'methodology.html').read_text().split('<style>')[1].spli
 EXTRA = '''main{max-width:900px} svg{width:100%;height:auto;display:block;border:1px solid var(--line);border-radius:6px}
 .p{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-bottom:14px} figure{margin:0} figure div{position:relative}
 figure img{width:100%;display:block;border-radius:4px;aspect-ratio:1;object-fit:cover} figure i{position:absolute;left:43%;top:43%;width:14%;height:14%;border:1px solid #cfd1d4;border-radius:50%} figcaption{font-size:13.5px;color:var(--muted);margin-top:8px} figcaption b{display:block;color:var(--fg)}
+th button{all:unset;cursor:pointer;white-space:nowrap} th button:hover,th[aria-sort] button{color:var(--fg)} th button:focus-visible{outline:1px solid var(--fg);outline-offset:3px}
+th button:after{content:"\\2193";margin-left:5px;visibility:hidden} th[aria-sort] button:after{visibility:visible} th[aria-sort=ascending] button:after{content:"\\2191"}
 .t{overflow-x:auto} input{width:100%;padding:10px 12px;background:var(--panel);border:1px solid var(--line);border-radius:4px;color:var(--fg);font:inherit;margin:0 0 14px}
 @media(max-width:620px){.p{grid-template-columns:1fr}}'''
+
+# The list of ships: search, and a click on a column sorts by it. Numbers and dates start with the highest, names with A; a second
+# click turns it round. Empty cells stay last.
+SORT = '''const body=document.querySelector("tbody"),rows=[...body.rows].slice(1),heads=[...body.rows[0].cells];
+q.oninput=()=>rows.forEach(r=>r.hidden=!r.textContent.toLowerCase().includes(q.value.toLowerCase()));
+const val=(r,i)=>(r.cells[i].querySelector("a")||r.cells[i]).textContent;
+heads.forEach((h,i)=>{const b=document.createElement("button");b.textContent=h.textContent;h.replaceChildren(b);
+b.onclick=()=>{const text=i<2,was=h.getAttribute("aria-sort"),up=was?was=="descending":text;
+heads.forEach(x=>x.removeAttribute("aria-sort"));h.setAttribute("aria-sort",up?"ascending":"descending");
+rows.sort((x,y)=>{const a=val(x,i),b=val(y,i);return !a||!b?!a-!b:(up?1:-1)*a.localeCompare(b,"en",{numeric:true})});body.append(...rows)}});'''
 
 
 def table(head: list, rows: list) -> str:
@@ -221,7 +233,7 @@ def main() -> int:
             + table(['Ship', 'Flag', 'Last heard', 'Radar checks', 'No ship on radar', 'News'], [
                 [f'<a href="{m}.html">{E_(n)}</a><span hidden>{m} {last(s, "imo") or ""}</span>', E_(s.get('flag') or ''), seen, c or '', no or '', w or '']
                 for no, n, m, s, c, w, seen in rows])
-            + '<script>q.oninput=()=>document.querySelectorAll("tr").forEach((r,i)=>r.hidden=i&&!r.textContent.toLowerCase().includes(q.value.toLowerCase()))</script>')
+            + f'<script>{SORT}</script>')
     (out / 'index.html').write_text(shell('Ships', body), encoding='utf-8')
     (out / 'pages.json').write_text(json.dumps({'built': datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'), 'news': read_at,
                                                 'ships': [r[2] for r in rows]}))
