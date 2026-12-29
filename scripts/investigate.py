@@ -198,6 +198,7 @@ def check_infra(case: dict, now: datetime, cop_token: str, bw_token: str, budget
 
 
 def main() -> int:
+    import verify_watched as V                      # its radar checks go in the archive
     V.ARCHIVING[0] = True
     now = datetime.now(timezone.utc)
     cases = case_store.load()
