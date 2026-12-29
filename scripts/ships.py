@@ -229,7 +229,7 @@ def main() -> int:
         rows.append((sum(c['verdict'] == 'not_found' for c in mine), last(s, 'name') or m, m, s, len(mine), len(named),
                      max([s['last']] + [c['time'][:10] for c in mine])))
     rows.sort(key=lambda r: (-r[0], r[1]))
-    body = ('<h1>Ships</h1><p>Sanctioned, shadow-fleet, Russian and Chinese ships on Norwegian AIS since 4 December 2026.</p><input id="q" placeholder="Name, IMO or MMSI" aria-label="Search">'
+    body = ('<h1>Ships</h1><p>Sanctioned, shadow-fleet, Russian and Chinese ships on Norwegian AIS since 4 December 2026.</p><input id="q" placeholder="Name, flag, IMO or MMSI" aria-label="Search">'
             + table(['Ship', 'Flag', 'Last heard', 'Radar checks', 'No ship on radar', 'News'], [
                 [f'<a href="{m}.html">{E_(n)}</a><span hidden>{m} {last(s, "imo") or ""}</span>', E_(s.get('flag') or ''), seen, c or '', no or '', w or '']
                 for no, n, m, s, c, w, seen in rows])
