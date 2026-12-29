@@ -1133,7 +1133,7 @@ const replay = (() => {
   function showCards(cards) {             // newest first; a card that stays is not rebuilt, so it does not fade in again
     const key = e => e.x.time + e.c.ref, want = cards.map(key);
     [...inset.children].forEach(d => { if (!want.includes(d._key) && !d.classList.contains('out')) {
-      d.classList.add('out'); setTimeout(() => d.remove(), 450); } });
+      d.classList.add('out'); setTimeout(() => { d.remove(); lines(); }, 450); } });
     cards.forEach((e, i) => {
       const d = [...inset.children].find(x => x._key === key(e) && !x.classList.contains('out')) || card(e);
       const at = [...inset.children].filter(x => !x.classList.contains('out'))[i];
