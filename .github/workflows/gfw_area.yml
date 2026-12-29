@@ -9,6 +9,7 @@ on:
       start: {description: 'YYYY-MM-DD', required: true}
       end: {description: 'YYYY-MM-DD (exclusive)', required: true}
       hours: {description: 'Instead: where each drifting ship was at these hours (YYYY-MM-DDTHH,...)', required: false, default: ''}
+      area: {description: 'Instead: every ship heard inside this polygon, hour by hour (lon,lat;lon,lat;...)', required: false, default: ''}
 
 permissions:
   contents: read
@@ -29,8 +30,10 @@ jobs:
           START: ${{ inputs.start }}
           END: ${{ inputs.end }}
           HOURS: ${{ inputs.hours }}
+          AREA: ${{ inputs.area }}
         run: |
-          if [ -n "$HOURS" ]; then python scripts/gfw_where.py --bbox "$BBOX" --hours "$HOURS" --out gfw_area.json
+          if [ -n "$AREA" ]; then python scripts/gfw_hours.py --area "$AREA" --start "$START" --end "$END" --out gfw_area.json
+          elif [ -n "$HOURS" ]; then python scripts/gfw_where.py --bbox "$BBOX" --hours "$HOURS" --out gfw_area.json
           else python scripts/gfw_area.py --bbox "$BBOX" --start "$START" --end "$END" --out gfw_area.json; fi
       - uses: actions/upload-artifact@v4
         with: {name: gfw_area, path: gfw_area.json, retention-days: 1}
