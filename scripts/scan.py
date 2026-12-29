@@ -84,6 +84,10 @@ CHIP_KM = 8
 CONFIRM_KM, CONFIRM_PX = 4, 400   # the 10 m look at each left-over object
 CONFIRM_NEAR_M = 400         # the object at 10 m lies this close to where the 80 m scan put it
 CONFIRM_PER_RUN = 30
+GFW_AFTER_DAYS = 5         # Global Fishing Watch has an image's ships about this long after it
+GFW_GIVE_UP_DAYS = 14
+GFW_KM = 1.5               # their detection this close, in the same hour, is the same ship
+GFW_PER_RUN = 12
 ECHO_DAYS = 7                # the page shows ships not on AIS from this many days
 
 
@@ -400,7 +404,7 @@ def classify(store: dict) -> None:
                 o['kind'] = 'ais' if o.get('ais') else 'fixed' if o.get('fixed') else 'none'
                 o['ship_sized'] = o['length_m'] >= SHIP_MIN_M and o['peak_db'] >= SHIP_MIN_PEAK_DB
             for o in p['detections']:
-                if o['kind'] == 'none' and same_ship(o, p['detections']):
+                if o['kind'] == 'none' and (same_ship(o, p['detections']) or (o.get('gfw') or {}).get('on_ais')):
                     o['kind'] = 'ais'
         seen_twice({'passes': hist})
         for p in hist:
@@ -459,6 +463,54 @@ def confirm_all(cop: str, store: dict, used: list) -> int:
     return len(todo)
 
 
+def second_opinion(store_dir: Path) -> int:
+    """Global Fishing Watch looks for ships in the same radar images and has AIS from more satellites than we do. For each
+    ship we saw without AIS, once their data is out: did they see it, and was it on AIS after all? Kept as o['gfw']
+    {'seen', 'on_ais', 'mmsi', 'name'}; a ship they have AIS for is no longer shown (classify). Measured 2026-12-29 on our
+    first 17: they saw all 17, 13 of them without AIS and 4 with."""
+    from src import gfw
+    tok, now, asked = gfw.token(), datetime.now(timezone.utc), 0
+    if not tok:
+        print('No GFW_TOKEN: no second opinion.')
+        return 0
+    for f in sorted((store_dir / 'detections').glob('*.json'))[-2:]:
+        store = json.loads(f.read_text())
+        changed = False
+        for p in store['passes']:
+            age = (now - parse(p['time'])).total_seconds() / 86400
+            if not GFW_AFTER_DAYS <= age:
+                continue
+            for o in p['detections']:
+                if not (left_over(o) and (o.get('check10') or {}).get('holds')) or 'gfw' in o or asked >= GFW_PER_RUN:
+                    continue
+                asked += 1
+                d = 0.05
+                bbox = [o['lon'] - 3 * d, o['lat'] - d, o['lon'] + 3 * d, o['lat'] + d]
+                try:
+                    near = {}
+                    for on in (True, False):
+                        rows = [r for r in gfw.radar_detections(tok, bbox, p['time'][:10], on) if r['time'][11:13] in ('', p['time'][11:13])]
+                        near[on] = min(((km(o['lat'], o['lon'], r['lat'], r['lon']), r) for r in rows), key=lambda x: x[0], default=(99, None))
+                except Exception as exc:
+                    print(f"  {p['time'][:16]} {o['lat']}, {o['lon']}: Global Fishing Watch not read: {exc}")
+                    continue
+                best = min(near, key=lambda k: near[k][0])
+                if near[best][0] <= GFW_KM:
+                    r = near[best][1]
+                    o['gfw'] = {'seen': True, 'on_ais': best, **({'mmsi': r['mmsi'], 'name': r['name']} if best else {})}
+                elif age > GFW_GIVE_UP_DAYS:
+                    o['gfw'] = {'seen': False, 'on_ais': False}
+                else:
+                    continue
+                changed = True
+                print(f"  {p['time'][:16]} {o['lat']}, {o['lon']}: {o['gfw']}")
+        if changed:
+            classify(store)
+            f.write_text(json.dumps(store, indent=1, ensure_ascii=False))
+    print(f'{asked} ships not on AIS compared with Global Fishing Watch')
+    return 0
+
+
 def echoes(store_dir: Path, now: datetime, days: int = ECHO_DAYS) -> dict:
     """For the page: the last `days` days of the scan, and every object without AIS that held at 10 m. An object that
     is the other ship of a finding (scripts/ais_checks.py sightings, within 1.5 km and 10 minutes) names it."""
@@ -482,7 +534,7 @@ def echoes(store_dir: Path, now: datetime, days: int = ECHO_DAYS) -> dict:
             ref = next((r for r, u, lat, lon in seen if abs((t - u).total_seconds()) < 600 and km(o['lat'], o['lon'], lat, lon) <= 1.5), None)
             n = o.get('near_ais')
             out.append({'time': p['time'], 'area': p['area'], 'lat': o['lat'], 'lon': o['lon'], 'length_m': c.get('length_m'),
-                        'image': c['image'], 'bbox': c['bbox'], 'seen_twice': bool(o.get('seen_twice')),
+                        'image': c['image'], 'bbox': c['bbox'], 'seen_twice': bool(o.get('seen_twice')), 'gfw': bool((o.get('gfw') or {}).get('seen')),
                         'near': {'name': n.get('name'), 'mmsi': n['mmsi'], 'km': n['km']} if n else None, **({'ref': ref} if ref else {})})
     sized = [o for p in passes for o in p['detections'] if o.get('ship_sized') and not o.get('inside_12nm')]
     return {'from': since, 'to': iso(now), 'days': days, 'areas': len(AREAS), 'passes': len(passes),
@@ -577,6 +629,8 @@ def main() -> int:
     if '--job' in sys.argv:
         i = sys.argv.index('--store') if '--store' in sys.argv else None
         return job(Path(sys.argv[i + 1]) if i else BASE / 'data')
+    if '--gfw' in sys.argv:
+        return second_opinion(BASE / 'data')
     if '--echoes' in sys.argv:
         out = Path(sys.argv[sys.argv.index('--echoes') + 1])
         e = echoes(BASE / 'data', datetime.now(timezone.utc))

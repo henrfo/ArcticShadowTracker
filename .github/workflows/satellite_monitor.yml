@@ -67,6 +67,12 @@ jobs:
           BARENTSWATCH_CLIENT_ID: ${{ secrets.BARENTSWATCH_CLIENT_ID }}
         run: python scripts/scan.py --job
 
+      - name: Second opinion on ships not on AIS (Global Fishing Watch, about five days later)
+        continue-on-error: true
+        env:
+          GFW_TOKEN: ${{ secrets.GFW_TOKEN }}
+        run: python scripts/scan.py --gfw
+
       - name: Follow ships not on AIS that keep close to a ship on AIS (open cases, and ships the sea scan queued)
         continue-on-error: true
         env:

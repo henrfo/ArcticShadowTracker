@@ -5,6 +5,8 @@ owners. Terms: non-commercial use, credit Global Fishing Watch.
 """
 
 import os
+import time
+from datetime import date, timedelta
 from pathlib import Path
 
 import requests
@@ -113,3 +115,22 @@ def port_visits(tok: str, bbox: list, start: str, end: str) -> list:
         if not j.get('entries') or len(out) >= (j.get('total') or 0) or j.get('nextOffset') is None:
             return out
         offset = j['nextOffset']
+
+
+def radar_detections(tok: str, bbox: list, day: str, matched: bool) -> list:
+    """Global Fishing Watch's own Sentinel-1 ship detections inside bbox on one UTC day (YYYY-MM-DD), those they could match
+    to AIS or those they could not; available about five days after the image. [{'time', 'lat', 'lon', 'mmsi', 'name'}]"""
+    after = (date.fromisoformat(day) + timedelta(days=1)).isoformat()
+    params = {'datasets[0]': 'public-global-sar-presence:latest', 'date-range': f'{day},{after}', 'spatial-resolution': 'HIGH',
+              'temporal-resolution': 'HOURLY', 'filters[0]': f"matched='{str(matched).lower()}'", 'format': 'JSON'}
+    if matched:
+        params['group-by'] = 'VESSEL_ID'
+    for wait in (0, 10, 30):                           # one report at a time: 429 while the last one is still running
+        time.sleep(wait)
+        resp = requests.post(f'{API}/4wings/report', timeout=120, params=params, json={'geojson': _polygon(bbox)},
+                             headers={'Authorization': f'Bearer {tok}', 'Content-Type': 'application/json'})
+        if resp.status_code != 429:
+            break
+    resp.raise_for_status()
+    return [{'time': r['date'], 'lat': r['lat'], 'lon': r['lon'], 'mmsi': r.get('mmsi') or r.get('ssvid'), 'name': r.get('shipName')}
+            for e in resp.json().get('entries') or [] for rows in e.values() for r in rows or []]

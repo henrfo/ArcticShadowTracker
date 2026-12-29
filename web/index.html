@@ -798,6 +798,7 @@ function openEcho(x) {          // a ship not on AIS from the sea scan: its 10 m
   line(`${utc(x.time)} · a ship not on AIS` + (x.length_m ? `, about ${x.length_m} m long` : ''), 'vt');
   line(`At the centre, ${pos(x.lat, x.lon)}. ` + (x.near ? `Nearest ship on AIS: ${x.near.name || 'MMSI ' + x.near.mmsi}, ${nm(x.near.km)} away.`
                                                        : 'No ship on AIS in the image.'));
+  line(x.gfw ? 'Global Fishing Watch also found it in this image, and has no AIS for it.' : 'Not yet compared with Global Fishing Watch, whose data comes about five days after the image.');
   if (x.seen_twice) line('Another object not on AIS was within its reach in a pass less than 24 h before or after.');
   line('Bright in both radar channels at 10 m, as a hull is. Radar does not show whose ship it is.');
   const src = el('div', 'vl m');
