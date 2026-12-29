@@ -811,7 +811,8 @@ function drawEchoes(d) {         // ships not on AIS from the sea scan; those th
 
 function render(watch, cases, verified, seen, status) {
   UPDATED = new Date(watch.updated); SHIPS = watch.ships; SEEN = seen; CASES = cases;
-  cases.filter(isFinding).forEach(c => { if (c.mmsi) LINKED.add(String(c.mmsi)); if (c.beside) LINKED.add(String(c.beside.mmsi)); });
+  cases.filter(c => isFinding(c) && !isEnded(c))       // named on the map only while the finding is open
+    .forEach(c => { if (c.mmsi) LINKED.add(String(c.mmsi)); if (c.beside) LINKED.add(String(c.beside.mmsi)); });
   statusBar(watch, status, verified);
   $('updated').textContent = `Updated ${utc(watch.updated)}.`;
   const list = $('list');
@@ -1002,9 +1003,11 @@ const replay = (() => {
       pts.sort((a, b) => a[0] - b[0]);
       const g = groupOf(s), dot = L.circleMarker([0, 0], { radius: 4, color: '#111', weight: 1, fillColor: g === 'sanctioned' ? '#0e0f11' : css(g), fillOpacity: 1, className: 'rdot', ...(g === 'sanctioned' ? { color: css(g), weight: 2 } : {}) })
         .bindTooltip(`${named(s)} · ${LABEL[s.watch] || ''}`, { direction: 'top', offset: [0, -6] });
-      const label = tag([0, 0], named(s), css(g)), always = LINKED.has(String(s.mmsi));      // tied to a finding: always named
+      const label = tag([0, 0], named(s), css(g));
+      const open = CASES.filter(c => isFinding(c) && [c.mmsi, c.beside?.mmsi].map(String).includes(String(s.mmsi)))   // tied to a finding:
+        .map(c => [new Date(c.since).getTime(), isEnded(c) ? new Date(c.ended.time).getTime() : Infinity]);         // named while it is open
       const trail = L.polyline([], { color: css(g), weight: 1.6, opacity: .7, interactive: false, className: 'rtrail' }).addTo(layer);
-      return { s, g, pts, dot, label, always, trail, on: false, named: 0 };
+      return { s, g, pts, dot, label, open, trail, on: false, named: 0 };
     });
     events = [];
     CASES.filter(isFinding).forEach(c => {
@@ -1085,9 +1088,10 @@ const replay = (() => {
       const p = HIDDEN.has(x.g) ? null : where(x.pts, now);
       if (p) { x.dot.setLatLng(p); if (!x.on) { x.dot.addTo(layer); x.on = true; } }
       else if (x.on) { layer.removeLayer(x.dot); x.on = false; }
-      // its name: always for a ship tied to a finding, otherwise while it is within NAME_KM of a fresh event
+      // its name: while a finding it is tied to is open, otherwise while it is within NAME_KM of a fresh event
+      x.tied = x.open.some(([a, b]) => a <= now && now <= b);
       let o = 0;
-      if (p) o = x.always ? 1 : Math.max(0, ...fresh.filter(([q]) => map.distance(p, q) <= NAME_KM * 1000).map(([, f]) => .5 + .5 * f));
+      if (p) o = x.tied ? 1 : Math.max(0, ...fresh.filter(([q]) => map.distance(p, q) <= NAME_KM * 1000).map(([, f]) => .5 + .5 * f));
       if (o) { x.label.setLatLng(p); if (!x.named) x.label.addTo(layer); const d = x.label.getElement(); if (d) d.style.opacity = o; }
       else if (x.named) layer.removeLayer(x.label);
       x.named = o;
@@ -1098,7 +1102,7 @@ const replay = (() => {
       named_.push({ m: e.label, gap: e.kind === 'link' ? 6 : 15, order: e.kind === 'link' ? PLACES : ['left', 'right', 'above', 'below'] });
       if (e.label2) named_.push({ m: e.label2, gap: 10, order: ['left', 'right', 'above', 'below'] });
     });
-    ships.filter(x => x.named && x.always).concat(ships.filter(x => x.named && !x.always)).forEach(x => named_.push({ m: x.label, gap: 8 }));
+    ships.filter(x => x.named && x.tied).concat(ships.filter(x => x.named && !x.tied)).forEach(x => named_.push({ m: x.label, gap: 8 }));
     const cards = events.filter(e => e.on && e.x.image && now < e.t + HOLD).slice(-2).reverse();     // the newest two pictures
     const key = cards.map(e => e.x.time + e.c.ref).join();
     if (key !== shown) { shown = key; showCards(cards); }
