@@ -102,7 +102,7 @@ ships on AIS are shown as faint dots.</p>
   <tr><td>Global Fishing Watch</td><td>Earlier names, flags and owners of finding ships</td><td>Non-commercial</td></tr>
   <tr><td>Open-Meteo</td><td>Waves and wind</td><td>CC BY 4.0</td></tr>
   <tr><td>gpsjam.org</td><td>GPS interference reported by aircraft</td><td>Credit gpsjam.org</td></tr>
-  <tr><td>Map layers</td><td>Cables (TeleGeography), pipelines (EMODnet), zones (Kartverket), airports (OurAirports)</td><td>As published</td></tr>
+  <tr><td>Map layers</td><td>Cables (© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>, ODbL), pipelines (EMODnet), zones (Kartverket), airports (OurAirports)</td><td>As published</td></tr>
 </table>
 
 <h2 id="data">Data</h2>
@@ -120,6 +120,10 @@ ships are not in it.</p>
 <p>Every entry names the version of the rules that opened it, and links to the code as it was then.</p>
 <table>
   <tr><th>Version</th><th>From</th><th>What changed</th></tr>
+  <tr><td>3</td><td>2026-12-29</td><td>Cables: a ship is measured against the cable's route as mapped in OpenStreetMap. Before, the
+    lines were TeleGeography's, which are <a href="https://www2.telegeography.com/submarine-cable-faqs-frequently-asked-questions">stylised</a>:
+    the Svalbard cable was drawn 33 to 112 km from its place in the open sea. Cables without a mapped route are no longer shown or used.
+    Earlier entries were tested again.</td></tr>
   <tr><td>2</td><td>2026-12-29</td><td>Radar: an image that cannot tell (the ship at its edge, or a faint spot) no longer counts as
     "no ship"; an image without the ship counts only if radar found other ships in it. Cables and pipelines: a crossing between
     positions more than an hour apart is not counted. Earlier checks and entries were tested again.</td></tr>

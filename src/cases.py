@@ -14,7 +14,7 @@ from src import infra_watch, infrastructure
 
 CASES_PATH = Path(__file__).parent.parent / 'data' / 'cases.json'
 LOST_AFTER_DAYS = 7
-RULES_VERSION = 2         # raise by one whenever a rule or threshold that opens or ends an entry changes, and add the
+RULES_VERSION = 3         # raise by one whenever a rule or threshold that opens or ends an entry changes, and add the
                           # change to 'Rule versions' in web/methodology.html
 
 
@@ -164,6 +164,46 @@ def drop_sparse(cases: list) -> int:
     return n
 
 
+def remeasure(cases: list) -> int:
+    """Test entries from before rules version 3 against the cables' mapped routes. Until then the cable lines were
+    TeleGeography's, which are stylised and tens of km from the cable. Uses the positions stored with the entry; what they
+    cannot show is dropped from it, and an entry left with nothing is set aside."""
+    n = 0
+    for c in cases:
+        if c.get('lines_measured') or not c.get('rules') or (c['rules'].get('version') or 0) >= 3 or not c.get('near'):
+            continue
+        c['lines_measured'] = 3
+        c['near'] = infrastructure.nearest(c['last']['lat'], c['last']['lon'])
+        n += 1
+        if c.get('kind') != 'over_infrastructure' or c['status'] != 'noted' or 'subsea cable' not in c['line_kinds']:
+            continue
+        near = [infra_watch.nearest_line(*p, infra_watch.DROP_NEAR_KM) for p in c['track']]
+        step = c['minutes'] / max(len(c['track']) - 1, 1)
+        types, lines = set(), set()
+        if 'repeated' in c['types']:
+            (kind, name), times = infra_watch.most_crossed(c['track'], step)
+            if times >= infra_watch.REPEAT_N:
+                types, lines = {'repeated'}, {(kind, name)}
+                c['crossings'] = times
+        else:                            # every stored position is one where the ship was slow
+            close = [x for x in near if x and x[3] <= infra_watch.NEAR_KM]
+            if 'slow' in c['types'] and len(close) * step >= infra_watch.SLOW_MIN:
+                types.add('slow')
+            if 'slowdown' in c['types'] and near[0]:
+                types.add('slowdown')
+            lines = {(x[1], x[2]) for x in near if x} if types else set()
+        if types:
+            c.update(types=sorted(types), lines=sorted(name for _, name in lines), line_kinds=sorted({k for k, _ in lines}))
+            if types == {'repeated'}:
+                c['slow_minutes'] = 0
+            continue
+        c['status'] = 'set_aside'
+        c['set_aside'] = {'by': 'rules', 'reason': 'It was measured against a stylised map line. ' + (
+            "On the cable's mapped route the ship neither slowed down nor crossed it repeatedly." if any(near) else
+            "No cable with a mapped route lies within 2 km of the ship's track.")}
+    return n
+
+
 def update_from_infra(cases: list, events: list) -> int:
     """Cases of kind 'over_infrastructure' from src/infra_watch.py events, one per event."""
     changes = 0
@@ -190,7 +230,7 @@ def update_from_infra(cases: list, events: list) -> int:
             'radar': [], 'satellite_checks': [], 'issue': None,
             'notified': {'opened': False, 'radar': 0, 'closed': False}, **fields})
         changes += 1
-    return changes + merge_infra(cases) + drop_sparse(cases)
+    return changes + merge_infra(cases) + drop_sparse(cases) + remeasure(cases)
 
 
 def update_from_identity(cases: list, ships: list, now: datetime) -> int:

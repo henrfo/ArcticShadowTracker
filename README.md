@@ -74,7 +74,7 @@ Also in the repository:
 | Open-Meteo | Wave height and wind for each radar image | CC BY 4.0 |
 | Global Fishing Watch | Names, flags and owners of finding ships; AIS presence and port visits in an area (by hand) | Non-commercial; credit Global Fishing Watch |
 | gpsjam.org | GPS interference reported by aircraft, map layer | Credit gpsjam.org |
-| TeleGeography, EMODnet, Kartverket, OurAirports | Cables, pipelines, zones, airports | As published |
+| OpenStreetMap contributors (ODbL), EMODnet, Kartverket, OurAirports | Cables, pipelines, zones, airports | As published |
 
 Published data:
 - [ships.csv](https://arcticshadowtracker.eu/ships.csv) and [ships.geojson](https://arcticshadowtracker.eu/ships.geojson);

@@ -1233,7 +1233,7 @@ function drawLayers(d) {
   const point = (color, r) => a => L.circleMarker([a.lat, a.lon], { pane: 'infra', radius: r, color, weight: 1, fillOpacity: .8 })
     .bindTooltip(`${esc(a.name)} (${a.type.replace('_', ' ')})`);
   const overlays = {
-    'Subsea cables': L.geoJSON(d.cables, line('#6b6e73', { weight: 1, opacity: .4 })),
+    'Subsea cables': L.geoJSON(d.cables, line('#6b6e73', { weight: 1, opacity: .4, attribution: 'Cables © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' })),
     'Pipelines (oil & gas)': L.geoJSON(d.pipelines, line('#7a6c5f', { weight: 1, opacity: .35 })),
     'Territorial waters (12 nm)': L.geoJSON(d.territorial, line('#50545a', { weight: 1, dashArray: '3 4', fill: false })),
     'EEZ / Svalbard zone': L.geoJSON(d.eez, line('#44484d', { weight: 1, dashArray: '8 6', fill: false })),

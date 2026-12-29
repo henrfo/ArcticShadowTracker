@@ -24,8 +24,7 @@ from datetime import datetime, timedelta
 from functools import lru_cache
 from pathlib import Path
 
-from shapely.geometry import LineString, Point
-from shapely.ops import nearest_points
+from shapely.geometry import LineString
 
 from src import infrastructure, radar
 
@@ -52,15 +51,9 @@ def _km(lat1, lon1, lat2, lon2) -> float:
 
 def nearest_line(lat: float, lon: float, max_km: float):
     """(index, kind, name, km) of the closest cable/pipeline within max_km, else None."""
-    tree, geoms, meta = infrastructure._index()
-    p = Point(lon, lat)
-    best = None
-    for i in tree.query(p.buffer(max_km / 50)):        # generous degree buffer, exact km below
-        q = nearest_points(geoms[i], p)[0]
-        d = _km(lat, lon, q.y, q.x)
-        if d <= max_km and (best is None or d < best[3]):
-            best = (int(i), meta[i][0], meta[i][1], d)
-    return best
+    meta = infrastructure._index()[2]
+    d, i = min(((infrastructure.distance_km(i, lat, lon), i) for i in infrastructure.around(lat, lon, max_km)), default=(None, None))
+    return (i, *meta[i], d) if i is not None and d <= max_km else None
 
 
 @lru_cache(maxsize=1)
@@ -125,6 +118,23 @@ def union_minutes(spans) -> int:
             cur = (a, b)
     if cur: total += (cur[1] - cur[0]).total_seconds()
     return round(total / 60)
+
+
+def most_crossed(track: list, step_min: float) -> tuple:
+    """((kind, name), times) of the line a stored track of [lat, lon] crosses most often, positions step_min apart;
+    crossings within an hour of each other count once, as in find_events."""
+    tree, geoms, meta = infrastructure._index()
+    last, count = {}, {}
+    for k, (a, b) in enumerate(zip(track, track[1:])):
+        seg = LineString([(a[1], a[0]), (b[1], b[0])])
+        for i in tree.query(seg):
+            if geoms[i].intersects(seg) and (i not in last or (k - last[i]) * step_min >= 60):
+                last[i] = k
+                count[i] = count.get(i, 0) + 1
+    if not count:
+        return (None, None), 0
+    i = max(count, key=count.get)
+    return meta[i], count[i]
 
 
 def find_events(ship: dict, track: list) -> list:
