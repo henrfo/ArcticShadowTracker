@@ -6,7 +6,7 @@ Chinese ships were heard in five hours or fewer, all of them only by satellites,
 
 Rule. A position received by a station on the coast or offshore counts. One received by a satellite counts if it fits with the
 others: two positions fit when they are at most FIT_H apart and MAX_KN is enough to get from one to the other. A ship heard
-only by satellites needs MIN_FIT such positions, and at least one from a normal message: the false ones all come from the
+only by satellites needs MIN_FIT such positions, and at least one from a normal message: nearly all the false ones come from the
 long-range message (type 27), whose positions are whole tenths of a minute. Then its other positions count too, if it can have
 reached them.
 
