@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Arctic Shadow Tracker</title>
-<meta name="description" content="Satellite images checked against where ships say they are in Arctic waters.">
+<meta name="description" content="Satellite images checked against where ships say they are in the High North and Arctic waters.">
 <meta property="og:title" content="Arctic Shadow Tracker">
-<meta property="og:description" content="Satellite images checked against where ships say they are in Arctic waters.">
+<meta property="og:description" content="Satellite images checked against where ships say they are in the High North and Arctic waters.">
 <meta property="og:image" content="https://arcticshadowtracker.eu/og.png">
 <meta property="og:url" content="https://arcticshadowtracker.eu/">
 <meta property="og:type" content="website">
@@ -28,12 +28,13 @@
          -webkit-font-smoothing:antialiased; }
   .right, .legend .n { font-variant-numeric:tabular-nums; }   /* figures that line up (not dates: Inter widens their hyphens) */
   .row a { color:var(--muted); } .row a:hover { color:var(--fg); }
-  header { display:flex; justify-content:space-between; align-items:flex-start; padding:26px 36px 16px; }
+  header { display:grid; grid-template-columns:minmax(245px,1fr) minmax(0,auto) minmax(245px,1fr); gap:0 24px; align-items:baseline; padding:26px 36px 16px; } header nav { justify-self:end; }
+  #tagline { margin:0; text-align:center; text-wrap:balance; }        /* the middle of the page, whatever is beside it */
   h1 { margin:0; font-size:22px; font-weight:650; letter-spacing:-.01em; }
   h1 a { color:inherit; text-decoration:none; display:flex; align-items:center; gap:12px; }
   .mark { flex:none; }
   .basemap { filter:brightness(.55); }                     /* a darker ground, so the ships stand out */
-  .sub { color:var(--muted); margin-top:4px; } .title { display:flex; align-items:baseline; flex-wrap:wrap; gap:4px 2em; } .title .sub { margin-top:0; }
+  .sub { color:var(--muted); margin-top:4px; }
   nav { display:flex; gap:22px; } nav a { color:var(--muted); cursor:pointer; text-decoration:none; } nav a:hover { color:var(--fg); }
   main { display:grid; grid-template-columns:var(--side, 440px) 6px 1fr; height:calc(100vh - 98px - 30px); border-top:1px solid var(--line); }
   #bar { height:30px; display:flex; align-items:center; justify-content:space-between; gap:24px; padding:0 16px 0 36px;
@@ -172,6 +173,7 @@
   #q { width:100%; background:var(--panel); border:1px solid var(--line); border-radius:4px; color:var(--fg); font:inherit; font-size:14px; padding:8px 10px; }
   #q:focus { outline:none; border-color:#555; }
   #list.searching .browse { display:none; }
+  #ships .row:not(.active) { display:none; } #list.searching #ships .row:not([hidden]) { display:block; }
   .ids { display:none; } .row.active .ids { display:block; } .ids a { color:var(--muted); }
   dialog { background:var(--panel); color:var(--fg); border:1px solid var(--line); border-radius:8px; padding:26px 30px; }
   #about { max-width:460px; }
@@ -180,7 +182,7 @@
   dialog .small { color:var(--muted); font-size:13px; }
   dialog button { background:none; border:1px solid var(--line); color:var(--fg); padding:6px 14px; border-radius:4px; cursor:pointer; float:right; }
   @media (max-width: 800px) {
-    header { padding:16px 18px; flex-direction:column; gap:8px; } h1 { font-size:19px; } .sub { font-size:13.5px; }
+    header { padding:16px 18px; grid-template-columns:1fr; gap:8px; text-align:center; } header h1 a { justify-content:center; } header nav { justify-self:center; } h1 { font-size:19px; } .sub { font-size:13.5px; }
     main { grid-template-columns:1fr; height:auto; }
     main > #findings { order:-2; padding:0 18px 16px; }          /* moved here by script: findings above the map */
     #replay { left:8px; right:8px; transform:none; flex-wrap:wrap; gap:6px 8px; bottom:30px; font-size:12px; padding:6px 8px; }
@@ -197,10 +199,10 @@
 <body>
 <header>
   <div>
-    <div class="title"><h1><a href="./" title="Reload with the latest data">Arctic Shadow Tracker</a></h1>
-      <span class="sub">Satellite images checked against where ships say they are in Arctic waters.</span></div>
+    <h1><a href="./" title="Reload with the latest data">Arctic Shadow Tracker</a></h1>
     <div class="sub" id="updated"></div>
   </div>
+  <p class="sub" id="tagline">Satellite images checked against where ships say they are in the High North and Arctic waters.</p>
   <nav><a href="methodology.html">Method</a><a id="about-link">About</a></nav>
 </header>
 <main id="main">
@@ -839,20 +841,20 @@ function render(watch, cases, verified, seen, status) {
   cases.filter(c => !isFinding(c)).sort((a, b) => b.since.localeCompare(a.since)).forEach(c => lsec.appendChild(caseRow(c, 'log')));
   list.appendChild(lsec);
 
-  list.appendChild(el('h2', null, 'Ships on AIS now'));
   const box0 = el('div'); box0.id = 'search';
   const q = el('input'); q.id = 'q'; q.type = 'search'; q.placeholder = 'Search ship name, IMO or MMSI'; q.autocomplete = 'off';
   q.oninput = search;
   q.onkeydown = e => { if (e.key === 'Enter') document.querySelector('#list .row[data-search]:not([hidden])')?.click(); };
-  box0.appendChild(q); list.appendChild(box0);
-  const away = el('div'); away.id = 'away'; list.appendChild(away);      // search hits that are not here now
+  box0.appendChild(q);
+  const away = el('div'); away.id = 'away';              // search hits that are not here now
+  const picked = el('div'); picked.id = 'ships';         // every ship's details: shown when clicked on the map or searched for
+  list.prepend(box0, away, picked);
 
   const groups = GROUPS;        // one map layer and one list section per category
   ORDER.forEach((g, rank) => {
     const ships = watch.ships.filter(s => groupOf(s) === g);
     if (!ships.length) return;
     const layer = L.layerGroup(), section = el('div');
-    section.appendChild(el('h2', null, `${GROUP[g]} (${ships.length})`));
     ships.forEach(s => {
       const color = css(g);
       if (!s.positions?.unreliable) drawTrack(s, color, layer);       // corrupt AIS: no line across impossible positions
@@ -867,7 +869,7 @@ function render(watch, cases, verified, seen, status) {
       m.on('click', e => { L.DomEvent.stopPropagation(e); row.click(); row.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); });
       section.appendChild(row);
     });
-    list.appendChild(section);
+    picked.appendChild(section);
     groups[g] = { layer, section, n: ships.length };
   });
   legend(groups);
