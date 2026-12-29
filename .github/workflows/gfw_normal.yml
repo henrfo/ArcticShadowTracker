@@ -1,0 +1,31 @@
+name: 'Global Fishing Watch: what is normal'
+
+# Started by hand: nine years of radar detections (on AIS or not) and AIS presence per flag in the sea-scan areas.
+# The result is a downloadable file of the run (not committed).
+on:
+  workflow_dispatch:
+    inputs:
+      first: {description: 'first year', required: true, default: '2017'}
+      last: {description: 'last year', required: true, default: '2026'}
+
+permissions:
+  contents: read
+
+jobs:
+  query:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - run: pip install -r requirements.txt
+      - name: Query
+        env:
+          GFW_TOKEN: ${{ secrets.GFW_TOKEN }}
+          FIRST: ${{ inputs.first }}
+          LAST: ${{ inputs.last }}
+        run: python scripts/gfw_normal.py --from "$FIRST" --to "$LAST" --out gfw_normal
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: gfw_normal, path: gfw_normal}
