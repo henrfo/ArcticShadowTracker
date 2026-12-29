@@ -347,14 +347,14 @@ const declutterStatic = () => requestAnimationFrame(() => { if (!map.getContaine
   declutter(STATIC_LABELS, STATIC_RINGS, '.legend, .leaflet-control-layers'); });
 map.on('zoomend overlayadd overlayremove', declutterStatic);
 
-// Tracks fade with age: last 2 h strong, to 48 h fainter, to 7 days faintest. Points are [lat, lon, minutes ago].
-const TIERS = { normal: [[1.2, .16], [1.5, .38], [2, .85]], focus: [[1.5, .45], [2, .75], [3, 1]] };
+// Tracks by age: last 2 h a thick line, to 48 h a thin one, to 7 days dotted. Points are [lat, lon, minutes ago].
+const TIERS = { normal: [[1.6, .5], [1.4, .6], [4, .95]], focus: [[2, .75], [1.8, .85], [4.5, 1]] }, DOTS = '0.1 5';
 function drawTrack(s, color, layer, focus) {
   const t = s.track || [], recent = t.filter(p => p[2] <= 120), mid = t.filter(p => !(p[2] <= 120));
   const [h, m, r] = TIERS[focus ? 'focus' : 'normal'];
   const line = (pts, [weight, opacity], dashArray) => pts.length > 1 && L.polyline(pts.map(p => [p[0], p[1]]),
     { color, weight, opacity, dashArray, interactive: false, className: focus ? '' : 'trk' }).addTo(layer);
-  line((s.history || []).concat(t.slice(0, 1)), h);
+  line((s.history || []).concat(t.slice(0, 1)), h, DOTS);
   line(mid.concat(recent.slice(0, 1)), m);
   line(recent, r);
 }
@@ -956,8 +956,8 @@ function legend(groups) {        // the map key; click a category to show or hid
     box.appendChild(item);
   });
   const key = el('div', 'key');
-  key.innerHTML = [['.9', 'last 2 h'], ['.45', 'to 48 h'], ['.2', 'to 7 days']].map(([d, t]) =>
-    `<span><svg width="22" height="6"><line x1="2" y1="3" x2="20" y2="3" stroke="#d0d2d6" stroke-width="2" stroke-linecap="round" stroke-opacity="${d}"/></svg>${t}</span>`).join('');
+  key.innerHTML = [['4', 'last 2 h'], ['1.5', 'to 48 h'], ['1.5', 'to 7 days', DOTS]].map(([w, t, dots]) =>
+    `<span><svg width="22" height="6"><line x1="2" y1="3" x2="20" y2="3" stroke="#d0d2d6" stroke-width="${w}" stroke-linecap="round"${dots ? ` stroke-dasharray="${dots}"` : ''}/></svg>${t}</span>`).join('');
   const tt = el('button', 'tt', tracksOn() ? 'Hide tracks' : 'Show tracks'); tt.dataset.tracks = ''; key.appendChild(tt);
   tt.onclick = e => { L.DomEvent.stop(e); setTracks(!tracksOn()); };
   box.appendChild(key);
