@@ -6,7 +6,12 @@ Chinese ships were heard in five hours or fewer, all of them only by satellites,
 
 Rule. A position received by a station on the coast or offshore counts. One received by a satellite counts if it fits with the
 others: two positions fit when they are at most FIT_H apart and MAX_KN is enough to get from one to the other. A ship heard
-only by satellites needs MIN_FIT such positions; then its other positions count too, if it can have reached them.
+only by satellites needs MIN_FIT such positions, and at least one from a normal message: the false ones all come from the
+long-range message (type 27), whose positions are whole tenths of a minute. Then its other positions count too, if it can have
+reached them.
+
+Checked the same day against Global Fishing Watch: of 51 ships left out, 46 had a port call, fishing or drifting there after 16
+December, all of them south of 41N.
 """
 
 import math
@@ -22,6 +27,10 @@ def _reach(a: tuple, b: tuple) -> bool:
     return nm <= SLACK_NM + MAX_KN * abs(b[0] - a[0]) / 60
 
 
+def _long_range(p: tuple) -> bool:
+    return all(abs(v * 600 - round(v * 600)) < .04 for v in p[1:3])        # also after rounding to four decimals
+
+
 def confirmed(points: list) -> list:
     """points: (minute, lat, lon, speed, course, stream), any order. Returns those that count, oldest first."""
     pts = sorted(points, key=lambda p: p[0])
@@ -34,7 +43,7 @@ def confirmed(points: list) -> list:
         near = [q for q in good[max(0, i - 1):i] + good[i + 1:i + 2] if 2 <= abs(q[0] - p[0]) <= FIT_H * 60]
         if any(_reach(p, q) for q in near):
             sure.append(p)
-    if len(sure) < MIN_FIT and all(p[5] == 'satellite' for p in sure):
+    if all(p[5] == 'satellite' for p in sure) and (len(sure) < MIN_FIT or all(_long_range(p) for p in good)):
         return []
     out, k = [], 0
     ids = {id(p) for p in sure}
