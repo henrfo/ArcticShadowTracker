@@ -92,7 +92,10 @@ ships on AIS are shown as faint dots.</p>
   <li>Sentinel-1 does not image every place every day, and misses small ships.</li>
   <li>Ships without AIS are searched for in five areas, not in all Norwegian waters.</li>
   <li>Radar does not show whose ship an echo is.</li>
-  <li>Positions that cannot be true (courses over 360&deg;, impossible speeds) are left off the map.</li>
+  <li id="positions">Satellites pick up messages that carry a ship's number but not its position: the next one is hundreds of km away,
+      some are on land or in the polar ice. A position heard only by satellite counts if another one within six hours fits with it
+      at 30 knots or less, and a ship heard only by satellite is shown when three do. In the archive of 16 to 26 December 2026 this
+      left out 49 of 64 Chinese ships, most of them fishing vessels, 4 of 23 Russian ships and none of 46 sanctioned ones.</li>
   <li>GPS interference is measured by aircraft, so there is none to show where no aircraft fly.</li>
 </ul>
 
@@ -126,6 +129,8 @@ ships are not in it.</p>
 <p>Every entry names the version of the rules that opened it, and links to the code as it was then.</p>
 <table>
   <tr><th>Version</th><th>From</th><th>What changed</th></tr>
+  <tr><td>5</td><td>2026-12-29</td><td>AIS: a ship heard only by satellite, whose positions do not <a href="#positions">fit together</a>, is left
+    out of the map, the replay, the ship pages and the identity errors.</td></tr>
   <tr><td>4</td><td>2026-12-29</td><td>Radar: a slow ship is checked also when its nearest AIS position is up to 20 minutes from the
     image, if it cannot have moved more than about 0.4 nm since. Before, 5 minutes was the limit.</td></tr>
   <tr><td>3</td><td>2026-12-29</td><td>Cables: a ship is measured against the cable's route as mapped in OpenStreetMap. Before, the

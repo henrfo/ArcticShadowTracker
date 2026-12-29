@@ -24,6 +24,9 @@ Written three days after the day ends, then not changed, except for the radar ch
 A silence is not in itself AIS switched off. Far from land only satellites receive AIS, a few times a day.
 `received by`: `terra` and `offshore` are Norwegian stations, `satellite` is satellites.
 
+Everything received is kept here, also positions that cannot be the ship's: many Chinese fishing vessels are heard once or twice
+by satellite at places hundreds of km apart. They count in `counts.ais`. The site leaves them out: `src/confirmed.py`.
+
 Before 2026-12-16 `ships` is `null`: the AIS was no longer available when the archive began. The radar checks from those days
 are those recovered from earlier versions of the site's files.
 

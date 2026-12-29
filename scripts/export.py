@@ -52,7 +52,7 @@ def main() -> int:
               'last_heard_utc': s['last']['time'], 'sanctioned_by': sanctioned_by(s.get('sanction_sources')),
               'listed_as': '; '.join((s.get('identity') or {}).get('known_as', [])),
               'sanctions_record': blank(s.get('sanction_url')), 'link': f"{PAGE}/#ship={s['mmsi']}"}
-             for s in watch['ships']]
+             for s in watch['ships'] if not (s.get('positions') or {}).get('unreliable')]
     write(out, 'ships', ships, watch['updated'])
 
     rows = [{'ref': c.get('ref', ''), 'kind': c.get('kind') or 'dark_coastal', 'status': c['status'], 'name': c['name'],

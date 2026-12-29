@@ -22,7 +22,9 @@ from pathlib import Path
 from shapely.geometry import box, shape
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.append(str(Path(__file__).resolve().parent.parent))
 from pages import IMAGES, utc  # noqa: E402
+from src.confirmed import confirmed  # noqa: E402
 
 BASE = Path(__file__).resolve().parent.parent
 DATA = BASE / 'data'
@@ -51,18 +53,18 @@ def place(la: float, lo: float) -> str:
 
 
 def load() -> tuple:
-    """({mmsi: {time: (lat, lon)}}, {mmsi: {time: radar check}})"""
-    fixes, checks = {}, {}
+    """({mmsi: {time: (lat, lon)}}, {mmsi: {time: radar check}}). Only positions that count (src/confirmed.py)."""
+    heard, checks = {}, {}
     for f in sorted((DATA / 'archive').glob('20*/*.json')):
         d = json.loads(f.read_text())
         for m, s in (d.get('ships') or {}).items():
-            mine = fixes.setdefault(m, {})
+            mine = heard.setdefault(m, {})
             for p in s['positions']:
-                mine[when(f"{f.stem}T{p[0]}:00Z")] = (p[1], p[2])
+                mine[when(f"{f.stem}T{p[0]}:00Z")] = tuple(p[1:])
             for g in s['gaps']:          # both ends of a silence, to the second
-                mine[when(g[0])] = tuple(g[1])
+                mine.setdefault(when(g[0]), (*g[1], None, None, g[2]))
                 if g[3]:
-                    mine[when(g[3])] = tuple(g[4])
+                    mine.setdefault(when(g[3]), (*g[4], None, None, g[5]))
         for r in d.get('radar_checks') or []:
             checks.setdefault(r['mmsi'], {})[r['time']] = r
     for r in json.loads((DATA / 'checks.json').read_text()):
@@ -72,7 +74,8 @@ def load() -> tuple:
             checks.setdefault(m, {})[r['time']] = {**checks.get(m, {}).get(r['time'], {}), **r}
     for m, rows in json.loads(gzip.decompress(EARLIER.read_bytes())).items():
         for t, la, lo in rows:
-            fixes.setdefault(m, {})[when(t)] = (la, lo)
+            heard.setdefault(m, {})[when(t)] = (la, lo, None, None, 'terra')
+    fixes = {m: {p[6]: (p[1], p[2]) for p in confirmed([(t.timestamp() / 60, *v, t) for t, v in mine.items()])} for m, mine in heard.items()}
     return fixes, checks
 
 
@@ -225,11 +228,13 @@ def main() -> int:
         mine = [c for _, c in sorted(checks.get(m, {}).items()) if c['verdict'] != 'failed']
         named = sorted(((u, n) for u, n in news.items() if m in n['ships']), key=lambda x: x[1]['date'], reverse=True)
         own = [c for c in cases if str(c.get('mmsi')) == m]
+        if not (parts or mine or own):                # none of its positions count: nothing to show
+            continue
         (out / f'{m}.html').write_text(page(m, s, parts, mine, own, named), encoding='utf-8')
         rows.append((sum(c['verdict'] == 'not_found' for c in mine), last(s, 'name') or m, m, s, len(mine), len(named),
                      max([s['last']] + [c['time'][:10] for c in mine])))
     rows.sort(key=lambda r: (-r[0], r[1]))
-    body = ('<h1>Ships</h1><p>Sanctioned, shadow-fleet, Russian and Chinese ships on Norwegian AIS since 4 December 2026.</p><input id="q" placeholder="Name, flag, IMO or MMSI" aria-label="Search">'
+    body = ('<h1>Ships</h1><p>Sanctioned, shadow-fleet, Russian and Chinese ships on Norwegian AIS since 4 December 2026. A ship is listed when its positions <a href="../methodology.html#positions">fit together</a>.</p><input id="q" placeholder="Name, flag, IMO or MMSI" aria-label="Search">'
             + table(['Ship', 'Flag', 'Last heard', 'Radar checks', 'No ship on radar', 'News'], [
                 [f'<a href="{m}.html">{E_(n)}</a><span hidden>{m} {last(s, "imo") or ""}</span>', E_(s.get('flag') or ''), seen, c or '', no or '', w or '']
                 for no, n, m, s, c, w, seen in rows])

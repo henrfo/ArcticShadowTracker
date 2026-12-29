@@ -747,7 +747,7 @@ function shipRow(s, marker, v) {
   r.appendChild(head);
   const warn = [];                                     // what needs attention stays visible
   if (id.false_flag) warn.push(`Flag registry (${id.false_flag}) reported as fraudulent`);
-  if (unreliable) warn.push(s.positions?.unreliable ? `AIS data corrupt: ${s.positions.dropped} of ${s.positions.of} positions impossible (courses over 360°, speeds, jumps); not drawn on the map`
+  if (unreliable) warn.push(s.positions?.unreliable ? `${s.positions.dropped} of its ${s.positions.of} AIS positions do not fit together; not drawn on the map`
                                      : 'AIS data unreliable (impossible speeds or position jumps)');
   if (warn.length) r.appendChild(el('div', 'line', warn.join(' · ')));
   const sat = satelliteLine(v);
@@ -883,7 +883,7 @@ function render(watch, cases, verified, seen, status) {
       section.appendChild(row);
     });
     picked.appendChild(section);
-    groups[g] = { layer, section, n: ships.length };
+    groups[g] = { layer, section, n: ships.filter(s => !s.positions?.unreliable).length };
   });
   legend(groups);
   search();

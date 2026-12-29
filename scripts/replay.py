@@ -8,26 +8,16 @@ replay grows by a day each day until it is DAYS long. Norwegian military and pol
 """
 
 import json
-import math
 import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 BASE = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(Path(__file__).parent))
+sys.path[:0] = [str(Path(__file__).parent), str(BASE)]
 import scan  # noqa: E402
+from src.confirmed import confirmed  # noqa: E402
 
 DAYS = 30
-MAX_KN = 30               # a ship with a step faster than this sends corrupt AIS and is left out (2026-12-29: 11 of 132 ships,
-                          # nearly all Chinese fishing vessels with 2 to 4 positions each, some 'at' 83N)
-
-
-def broken(points: list) -> bool:
-    for (t0, a, b), (t1, c, d) in zip(points, points[1:]):
-        nm = math.hypot(c - a, (d - b) * math.cos(math.radians(a))) * 60
-        if nm > 5 and nm / max((t1 - t0) / 60, 1 / 60) > MAX_KN:
-            return True
-    return False
 
 
 def main() -> int:
@@ -43,12 +33,14 @@ def main() -> int:
         for mmsi, s in day['ships'].items():
             r = ships.setdefault(mmsi, {'points': []})
             r.update(name=s['name'], country=s.get('flag'), watch=s['watch'])
-            r['points'] += [[midnight + int(p[0][:2]) * 60 + int(p[0][3:]), round(p[1], 3), round(p[2], 3)] for p in s['positions']]
-    ships = {m: s for m, s in ships.items() if not broken(s['points'])}
+            r['points'] += [[midnight + int(p[0][:2]) * 60 + int(p[0][3:]), *p[1:]] for p in s['positions']]
+    for s in ships.values():
+        s['points'] = [[p[0], round(p[1], 3), round(p[2], 3)] for p in confirmed(s['points'])]
+    heard, ships = len(ships), {m: s for m, s in ships.items() if s['points']}
     seen = [e for e in scan.echoes(BASE / 'data', now, DAYS)['echoes'] if start and e['time'][:10] >= start]
     out = {'from': f'{start}T00:00:00Z' if start else None, 'ships': ships, 'echoes': seen}
     Path(sys.argv[1]).write_text(json.dumps(out, ensure_ascii=False, separators=(',', ':')))
-    print(f"replay from {start}: {len(ships)} ships, {sum(len(s['points']) for s in ships.values())} positions, {len(seen)} ships not on AIS")
+    print(f"replay from {start}: {len(ships)} of {heard} ships, {sum(len(s['points']) for s in ships.values())} positions, {len(seen)} ships not on AIS")
     return 0
 
 

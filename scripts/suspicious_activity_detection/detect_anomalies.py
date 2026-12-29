@@ -28,6 +28,7 @@ from pathlib import Path
 import requests
 
 sys.path.insert(0, str(Path(__file__).parent.parent.parent))
+from src.confirmed import confirmed  # noqa: E402
 from src import archive, barentswatch, cases as case_store, infra_watch, radio, zones
 from src.ais_ship_types import get_ship_type
 from src.mmsi_country_reference import MMSI_COUNTRY_MAP
@@ -353,18 +354,32 @@ def write_watch(ships: list, tracks: list, anomalies: list, now: datetime, fetch
         cut = (now - timedelta(hours=WINDOW_HOURS)).timestamp() // 60
         older = [p for p in (prev or {}).get(ship['mmsi'], []) if p[0] < cut]
         fixes = fetched[i] if fetched else track
-        line, history, dropped = page_track(fixes, older, now)
         total = len(fixes) + len(older)
         last = ship.get('last') or {}
+        heard = [p for p in fixes if p.get('latitude') is not None]
+        sure = {id(p[6]) for p in confirmed([(parse_time(p['msgtime']).timestamp() / 60, p['latitude'], p['longitude'],
+                                              p.get('speedOverGround'), p.get('courseOverGround'), p.get('stream'), p) for p in heard])}
+        fits = [p for p in heard if id(p) in sure]               # src/confirmed.py
+        if heard and not fits:
+            older = []
+        elif fits and any(p['msgtime'] == last.get('time') and id(p) not in sure for p in heard):     # its newest position does not count
+            p = max(fits, key=lambda p: p['msgtime'])
+            last = {'lat': round(p['latitude'], 4), 'lon': round(p['longitude'], 4), 'time': p['msgtime'],
+                    'speed': p.get('speedOverGround'), 'course': p.get('courseOverGround')}
+        line, history, dropped = page_track(fits, older, now)
+        dropped = total - (len(fits) + len(older)) + dropped if fits else total
         bad_last = (last.get('course') or 0) > 360 or (last.get('speed') or 0) > IMPOSSIBLE_KN
         quality = ({'dropped': dropped, 'of': total,
                     'unreliable': bad_last or not (line or history) or (dropped >= 2 and dropped / total >= UNRELIABLE_SHARE)}
                    if dropped or bad_last else None)
-        out.append({**ship, 'track': line, 'history': history, 'dark': dark, 'identity': ident, 'positions': quality})
+        out.append({**ship, 'last': last, 'track': line, 'history': history, 'dark': dark, 'identity': ident, 'positions': quality})
     WATCH_OUT.write_text(json.dumps({'updated': iso(now), 'sources': {'ais': iso(now), **shadow_fleet_meta()},
                                      'ships': out}, separators=(',', ':')))
     seen = json.loads(SEEN.read_text()) if SEEN.exists() else {}
     for s in out:
+        if (s['positions'] or {}).get('unreliable'):
+            seen.pop(s['mmsi'], None)
+            continue
         r = seen.setdefault(s['mmsi'], {'first': s['last']['time']})
         r.update(name=s['name'], watch=s['watch'], last=s['last']['time'], known_as=s['identity']['known_as'], imo=s.get('imo'),
                  flag=s['country'], ship_type=s['ship_type'])
