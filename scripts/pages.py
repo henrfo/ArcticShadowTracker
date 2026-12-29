@@ -365,6 +365,10 @@ def page(c: dict, has_preview: bool) -> str:
     own_html = ('<h2>Its own AIS</h2>' + ''.join(f'<p>{e(x)}</p>' for x in own) +
                 '<p class="note">From BarentsWatch historic AIS, which records for each message whether a Norwegian land station '
                 'or a satellite received it. How these checks work: <a href="../methodology.html">Method</a>.</p>') if own else ''
+    r = c.get('rules') or {}
+    rules_html = ('Opened under ' + (f'<a href="../methodology.html#rules">rules version {r["version"]}</a>, ' if r.get('version') else '') +
+                  f'<a href="https://github.com/henrfo/ArcticShadowTracker/tree/{e(r["commit"])}">code as it was then</a>.') if r.get('commit') else ''
+    years = sorted({x['time'][:4] for x in images(c)}) or [c['since'][:4]]
     return f"""<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -410,8 +414,8 @@ def page(c: dict, has_preview: bool) -> str:
 
 <h2>Sources</h2>
 <div class="note">AIS: BarentsWatch (Norwegian Coastal Administration){beside}, NLOD. Satellite: Copernicus Sentinel-1, contains modified
-Copernicus Sentinel data 2026. Sea state: Open-Meteo, CC BY 4.0. How each check works: <a href="../methodology.html">Method</a>.
-Data for every finding: <a href="../cases.csv">cases.csv</a> · <a href="../cases.geojson">cases.geojson</a>.</div>
+Copernicus Sentinel data {', '.join(years)}. Sea state: Open-Meteo, CC BY 4.0. How each check works: <a href="../methodology.html">Method</a>.
+Data for every finding: <a href="../cases.csv">cases.csv</a> · <a href="../cases.geojson">cases.geojson</a>. {rules_html}</div>
 </main>
 <footer>Arctic Shadow Tracker · <a href="https://github.com/henrfo/ArcticShadowTracker">Source</a> ·
   <a href="https://github.com/henrfo/ArcticShadowTracker/issues/new">Contact</a> · <a href="../feed.xml">Feed</a> ·

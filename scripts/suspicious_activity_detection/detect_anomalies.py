@@ -28,7 +28,7 @@ from pathlib import Path
 import requests
 
 sys.path.insert(0, str(Path(__file__).parent.parent.parent))
-from src import barentswatch, cases as case_store, infra_watch, radio, zones
+from src import archive, barentswatch, cases as case_store, infra_watch, radio, zones
 from src.ais_ship_types import get_ship_type
 from src.mmsi_country_reference import MMSI_COUNTRY_MAP
 from src.watchlist import CHECKED, identity, load_shadow_fleet, shadow_fleet_meta, watch_label
@@ -451,6 +451,10 @@ def main() -> int:
     }, indent=2))
 
     watched = write_watch(ships, tracks, anomalies, now, fetched, prev)
+    try:
+        archive.note_ships(ships)          # the long record of names, IMO numbers and dates (data/archive/ships.json)
+    except Exception as exc:
+        print(f"  ship record not updated: {exc}")
 
     cases = case_store.load()
     changed = case_store.update_from_events(cases, ships, anomalies, now)

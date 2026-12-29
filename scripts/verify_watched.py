@@ -42,7 +42,7 @@ from shapely.geometry import Point, shape
 
 BASE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(BASE))
-from src import barentswatch, cases as case_store, copernicus, infrastructure, radar, radio, seastate, zones  # noqa: E402
+from src import archive, barentswatch, cases as case_store, copernicus, infrastructure, radar, radio, seastate, zones  # noqa: E402
 from src.ais_ship_types import get_ship_type  # noqa: E402
 from src.mmsi_country_reference import MMSI_COUNTRY_MAP  # noqa: E402
 
@@ -70,6 +70,7 @@ STILL_KN = 1.0
 COAST_KM = 5
 NEED_SANCTIONED, NEED_OTHER = 2, 3
 SPENT = [0.0]             # satellite quota used by this run
+ARCHIVING = [False]       # set by the scheduled jobs; the --ship report keeps nothing
 CONTROL_MIN_M = 60        # other ships on AIS in a 'no ship' image that radar should also see
 CONTROL_EDGE_KM = 2       # ... at least this far inside the image
 CONTROL_KM, CONTROL_SHIPS, CONTROL_BOX_KM = 150, 3, 4    # nearest ships in the same image, this far at most
@@ -159,6 +160,19 @@ def controls(cop: str, bw: str, lat: float, lon: float, t: datetime, mmsi: str) 
 
 def check(cop: str, ship: dict, t: datetime, lat: float, lon: float, keep_image: bool = False,
           bw: str = None, scene: str = None) -> dict:
+    """One radar check of one AIS position. The jobs keep every one in the archive, also those that failed (src/archive.py)."""
+    try:
+        result = look(cop, ship, t, lat, lon, keep_image, bw, scene)
+    except Exception:
+        if ARCHIVING[0]:
+            archive.note_check(ship, {'time': iso(t), 'ais': {'lat': round(lat, 5), 'lon': round(lon, 5)}, 'verdict': 'failed'})
+        raise
+    if ARCHIVING[0]:
+        archive.note_check(ship, result)
+    return result
+
+
+def look(cop: str, ship: dict, t: datetime, lat: float, lon: float, keep_image: bool, bw: str, scene: str) -> dict:
     half_lon = BOX_DEG / max(math.cos(math.radians(lat)), 0.1)
     bbox = [round(lon - half_lon, 4), round(lat - BOX_DEG, 4), round(lon + half_lon, 4), round(lat + BOX_DEG, 4)]
     vh = copernicus.download_vh16(cop, bbox, iso(t))
@@ -342,7 +356,7 @@ def follow_cases(cases: list, cop: str, bw: str, now: datetime, budget: int) -> 
         if now - latest > timedelta(days=FOLLOW_DAYS):
             end(c, now, f'No radar image of its AIS position for {FOLLOW_DAYS} days')
             continue
-        ship = {**{k: c.get(k) for k in ('mmsi', 'name')}, 'last': c['last']}
+        ship = {**{k: c.get(k) for k in ('mmsi', 'name', 'watch', 'ship_type')}, 'last': c['last']}
         try:
             more, pts = new_checks(cop, bw, ship, latest, now, c['satellite_checks'], budget - used)
         except Exception as exc:
@@ -434,6 +448,7 @@ def candidates(bw: str, watch: dict, skip: set, now: datetime) -> list:
 
 
 def main() -> int:
+    ARCHIVING[0] = True
     now = datetime.now(timezone.utc)
     month = f'{now:%Y-%m}'
     watch = json.loads(WATCH.read_text()) if WATCH.exists() else requests.get(WATCH_URL, timeout=60).json()

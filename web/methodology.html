@@ -104,7 +104,19 @@ ships on AIS are shown as faint dots.</p>
 <p><a href="ships.csv">ships.csv</a> · <a href="ships.geojson">ships.geojson</a> · <a href="cases.csv">cases.csv</a> ·
 <a href="cases.geojson">cases.geojson</a> · <a href="feed.xml">feed.xml</a> ·
 <a href="https://github.com/henrfo/ArcticShadowTracker/tree/radar-images">radar pictures</a>. Non-commercial use (the
-sanctions fields). Contains modified Copernicus Sentinel data 2026.</p>
+sanctions fields). Contains modified Copernicus Sentinel data from 2026 on.</p>
+<p><b><a href="https://github.com/henrfo/ArcticShadowTracker/tree/main/data/archive">Archive</a></b>: one file per day, kept
+for good, written three days after the day ends. It holds the hourly AIS position and every silence of more than an hour
+of each sanctioned, shadow-fleet, Russian and Chinese ship, every radar check whatever its result, and how much was
+checked. A separate file lists each name and IMO number those ships have used, with dates. Norwegian military and police
+ships are not in it.</p>
+
+<h2 id="rules">Rule versions</h2>
+<p>Every entry names the version of the rules that opened it, and links to the code as it was then.</p>
+<table>
+  <tr><th>Version</th><th>From</th><th>What changed</th></tr>
+  <tr><td>1</td><td>2026-12-29</td><td>First numbered version. Older entries name only the code.</td></tr>
+</table>
 
 <h2>Corrections</h2>
 <p>A finding that turns out wrong is set aside, not deleted, and stays in the log with the reason.</p>

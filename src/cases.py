@@ -6,6 +6,7 @@ Radar checks are appended by scripts/investigate.py; GitHub issues by scripts/no
 """
 
 import json
+import subprocess
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -13,10 +14,22 @@ from src import infra_watch, infrastructure
 
 CASES_PATH = Path(__file__).parent.parent / 'data' / 'cases.json'
 LOST_AFTER_DAYS = 7
+RULES_VERSION = 1         # raise by one whenever a rule or threshold that opens or ends an entry changes, and add the
+                          # change to 'Rule versions' in web/methodology.html
 
 
 def load() -> list:
     return json.loads(CASES_PATH.read_text())['cases'] if CASES_PATH.exists() else []
+
+
+def rules_now() -> dict:
+    """The rules an entry is opened under: their version, and the commit holding the exact code."""
+    try:
+        commit = subprocess.run(['git', 'rev-parse', 'HEAD'], cwd=Path(__file__).parent, capture_output=True, text=True,
+                                check=True).stdout.strip()
+    except Exception:
+        commit = None
+    return {'version': RULES_VERSION, 'commit': commit}
 
 
 def assign_refs(cases: list) -> None:
@@ -32,6 +45,7 @@ def assign_refs(cases: list) -> None:
         y = c['since'][:4]
         top[y] = top.get(y, 0) + 1
         c['ref'] = f"AST-{y}-{top[y]:03d}"
+        c['rules'] = rules_now()
 
 
 def save(cases: list) -> None:

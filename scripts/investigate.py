@@ -188,7 +188,7 @@ def check_infra(case: dict, now: datetime, cop_token: str, bw_token: str, budget
         if pos is None:
             continue
         used += 1
-        r = V.check(cop_token, {'mmsi': case['mmsi'], 'name': case['name']}, parse(p['time']), *pos)
+        r = V.check(cop_token, case, parse(p['time']), *pos)
         if r['verdict'] == 'confirmed' and 'image' not in r:        # keep the picture: it's the evidence
             vh = copernicus.download_vh(cop_token, r['bbox'], r['time'])
             r['image'] = radar.save_png(vh, f"infra-{case['mmsi']}-{r['time'].replace('-', '').replace(':', '')}.png")
@@ -198,6 +198,7 @@ def check_infra(case: dict, now: datetime, cop_token: str, bw_token: str, budget
 
 
 def main() -> int:
+    V.ARCHIVING[0] = True
     now = datetime.now(timezone.utc)
     cases = case_store.load()
     todo = [c for c in cases if c['status'] in ('dark', 'back') and c.get('kind', 'dark_coastal') != 'position_unconfirmed'

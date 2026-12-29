@@ -57,6 +57,7 @@ def main() -> int:
              'mmsi': blank(c.get('mmsi')), 'imo': blank(c.get('imo')), 'category': c['watch'], 'flag': blank(c.get('country')),
              'since_utc': c['since'], 'end_utc': c.get('end') or (c.get('back') or {}).get('time') or '',
              'lat': c['last']['lat'], 'lon': c['last']['lon'], 'backtest': bool(c.get('backtest')),
+             'rules_version': blank((c.get('rules') or {}).get('version')), 'code_commit': blank((c.get('rules') or {}).get('commit')),
              'link': f"{PAGE}/#case={c.get('ref') or c['id']}"}
             for c in sorted(cases, key=lambda c: c.get('ref', ''))]
     write(out, 'cases', rows, watch['updated'])

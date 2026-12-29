@@ -138,7 +138,11 @@
     "lon": 5.3258,
     "near": "Haugesund"
    },
-   "ref": "AST-2026-018"
+   "ref": "AST-2026-018",
+   "rules": {
+    "version": null,
+    "commit": "a511cedb7b13f45c23340e44631bd82394058277"
+   }
   },
   {
    "id": "273386260-infra-20261224T0710",
@@ -477,7 +481,11 @@
     "lon": 14.2008,
     "near": "Barentsburg"
    },
-   "ref": "AST-2026-017"
+   "ref": "AST-2026-017",
+   "rules": {
+    "version": null,
+    "commit": "b9aa6cdf47ee0800fe58dd3b62bb84e641142e03"
+   }
   },
   {
    "id": "273298110-infra-20261214T1955",
@@ -645,7 +653,11 @@
     "AST-2026-014",
     "AST-2026-015",
     "AST-2026-016"
-   ]
+   ],
+   "rules": {
+    "version": null,
+    "commit": "a9381a36039b6bcc83ecbef5cc557ea577541ff7"
+   }
   },
   {
    "id": "477754700-infra-20261213T2246",
@@ -749,7 +761,11 @@
     "lon": 10.5164,
     "near": "Jarlsberg Airfield"
    },
-   "ref": "AST-2026-012"
+   "ref": "AST-2026-012",
+   "rules": {
+    "version": null,
+    "commit": "08d2186f7f57819c86f350c9155f48625ebbe30a"
+   }
   },
   {
    "id": "422031400-infra-20261213T0853",
@@ -828,7 +844,11 @@
    "speed_before": null,
    "speed_after": null,
    "stopped_after": null,
-   "ref": "AST-2026-011"
+   "ref": "AST-2026-011",
+   "rules": {
+    "version": null,
+    "commit": "08d2186f7f57819c86f350c9155f48625ebbe30a"
+   }
   },
   {
    "id": "412460066-identity-20261208",
@@ -875,6 +895,10 @@
    "ref": "AST-2026-008",
    "set_aside": {
     "reason": "Built on corrupt AIS: its positions have impossible courses (over 360 degrees), speeds and places (last: 84.01N 15.20E, course 368 degrees), all received only by satellite, so its IMO field is no evidence either. Such ships no longer open entries (8 December 2026)."
+   },
+   "rules": {
+    "version": null,
+    "commit": "1b33d7fd40d905340fb42e5d49d7bf5cc2d85d04"
    }
   },
   {
@@ -922,6 +946,10 @@
    "ref": "AST-2026-006",
    "set_aside": {
     "reason": "Built on corrupt AIS: its positions have impossible courses (over 360 degrees), speeds and places (last: 57.70N 6.61E, course 459 degrees), all received only by satellite, so its IMO field is no evidence either. Such ships no longer open entries (8 December 2026)."
+   },
+   "rules": {
+    "version": null,
+    "commit": "36cca90875ea75aaa95a74376dbc5eccad88f9e0"
    }
   },
   {
@@ -1102,6 +1130,10 @@
    "ref": "AST-2026-009",
    "set_aside": {
     "reason": "Not a ship: the objects measured 820 to 7,110 m and came back to the same two or three spots in a fjord near Harstad, which fits fish farms or skerries. The sea scan then treated waters inside the coastal baseline as open sea; fixed the same day."
+   },
+   "rules": {
+    "version": null,
+    "commit": "6a9a43614bf9ffaf5afa1d59d3a453405aa8b8fc"
    }
   },
   {
@@ -1282,6 +1314,10 @@
    "ref": "AST-2026-010",
    "set_aside": {
     "reason": "Not a ship: the objects measured 820 to 7,110 m and came back to the same two or three spots in a fjord near Harstad, which fits fish farms or skerries. The sea scan then treated waters inside the coastal baseline as open sea; fixed the same day."
+   },
+   "rules": {
+    "version": null,
+    "commit": "6a9a43614bf9ffaf5afa1d59d3a453405aa8b8fc"
    }
   },
   {
@@ -1358,7 +1394,11 @@
    "set_aside": {
     "reason": "Went quiet 19 nm outside Norwegian territorial waters, where Norwegian receivers do not reliably hear ships; it would not open a case under the current rules. Same pattern as ATLANT, which Danish AIS showed transmitting the whole time."
    },
-   "ref": "AST-2026-004"
+   "ref": "AST-2026-004",
+   "rules": {
+    "version": null,
+    "commit": "d8c87ed22d98182f04f659b1f5ad2e9375ee3d0a"
+   }
   },
   {
    "id": "273274080-20261202T0442",
@@ -1408,7 +1448,11 @@
     "by": "Danish Maritime Authority AIS (aisdk-2026-12-02)",
     "note": "Transmitting the whole time: Danish stations received 1,679 reports in the hour after it went quiet in Norwegian data. It had moved out of range of Norwegian receivers."
    },
-   "ref": "AST-2026-003"
+   "ref": "AST-2026-003",
+   "rules": {
+    "version": null,
+    "commit": "d8c87ed22d98182f04f659b1f5ad2e9375ee3d0a"
+   }
   },
   {
    "id": "noais-259317000-20261201T1559",
@@ -1729,6 +1773,10 @@
    "ended": {
     "time": "2026-12-08T04:29:58Z",
     "reason": "Not beside KV BARENTSHAV in 3 radar images in a row"
+   },
+   "rules": {
+    "version": null,
+    "commit": "3c237f1efce96050b2814c0f33fb20d3aab43f5d"
    }
   },
   {
@@ -2525,6 +2573,10 @@
    "ended": {
     "time": "2026-12-10T16:23:29Z",
     "reason": "Radar shows a ship at its AIS position again"
+   },
+   "rules": {
+    "version": null,
+    "commit": "8a6f4ef4c0f9c7a823fa635b0849b53b13ca1f6c"
    }
   },
   {
@@ -2962,7 +3014,11 @@
    "speed_after": 10.9,
    "stopped_after": null,
    "backtest": true,
-   "ref": "AST-2026-002"
+   "ref": "AST-2026-002",
+   "rules": {
+    "version": null,
+    "commit": "9fcbdc1490dfd47716f95059aa09e01efc5e5d75"
+   }
   },
   {
    "id": "273386260-infra-20261124T0143",
@@ -3292,7 +3348,11 @@
     "near": "Barentsburg"
    },
    "backtest": true,
-   "ref": "AST-2026-001"
+   "ref": "AST-2026-001",
+   "rules": {
+    "version": null,
+    "commit": "9fcbdc1490dfd47716f95059aa09e01efc5e5d75"
+   }
   }
  ]
 }
