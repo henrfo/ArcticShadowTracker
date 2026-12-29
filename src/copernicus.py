@@ -8,6 +8,7 @@ from pathlib import Path
 
 import numpy as np
 import requests
+from shapely.geometry import Point, shape
 import tifffile
 import yaml
 
@@ -87,6 +88,16 @@ def find_scenes(token: str, bbox: list, start_iso: str, end_iso: str) -> list:
                                            'platform': f['properties'].get('platform')}
              for f in resp.json().get('features', [])}
     return [found[t] for t in sorted(found)]
+
+
+def scene_at(token: str, lat: float, lon: float, t: datetime) -> str | None:
+    """Name of the Sentinel-1 scene that covers this very point at time t. A pass is cut into slices, so the first slice
+    over a wider area is often not the one the point is in."""
+    d = 0.002
+    near = [s for s in find_scenes(token, [lon - d, lat - d, lon + d, lat + d], (t - timedelta(minutes=2)).strftime('%Y-%m-%dT%H:%M:%SZ'),
+                                   (t + timedelta(minutes=2)).strftime('%Y-%m-%dT%H:%M:%SZ')) if s.get('id')]
+    near = [s for s in near if shape(s['geometry']).contains(Point(lon, lat))] or near
+    return min(near, key=lambda s: abs((datetime.fromisoformat(s['time'].replace('Z', '+00:00')) - t).total_seconds()))['id'] if near else None
 
 
 def units(width_px: int, height_px: int, bands: int = 1, float32: bool = False) -> float:

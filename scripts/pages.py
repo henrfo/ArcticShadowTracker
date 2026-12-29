@@ -22,6 +22,7 @@ import requests
 from PIL import Image, ImageDraw, ImageFont
 
 BASE = Path(__file__).resolve().parent.parent
+EVIDENCE = Path(__file__).resolve().parent.parent / 'data' / 'evidence'
 PAGE = 'https://arcticshadowtracker.eu'
 IMAGES = 'https://raw.githubusercontent.com/henrfo/ArcticShadowTracker/radar-images/'
 FONTS = ['/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf', '/System/Library/Fonts/Supplemental/Arial.ttf',
@@ -127,13 +128,11 @@ def timeline(c: dict) -> list:
             t.append((j['time'], f"AIS position {nm(j['km'])} from the one {j['minutes']} min earlier, which would take {j['knots']} kn{before}"))
         t += [tuple(x) for x in silence_words(c.get('radio')).get('timeline', [])]
     elif c.get('kind') == 'no_ais':
-        prev = None
         for x in c['checks']:
             if x['result'] == 'beside':
                 t.append((x['time'], f"{pos(x['other']['lat'], x['other']['lon'])}, {nm(x['other']['km'])} from {c['beside']['name']}"))
-            elif prev != 'alone':
+            else:
                 t.append((x['time'], f"{c['beside']['name']} alone"))
-            prev = x['result']
     else:
         t.append((c['since'], f"Last AIS position {pos(c['last']['lat'], c['last']['lon'])}"))
         for r in c.get('radar', []):
@@ -175,6 +174,25 @@ def evidence(c: dict) -> str:
     return ' '.join(out)
 
 
+def day_spans(days: list) -> str:
+    """'2026-12-05 to 2026-12-09' or '2026-12-05, 2026-12-08 to 2026-12-09'."""
+    from datetime import timedelta
+    out = []
+    for d in sorted(days):
+        t = datetime.fromisoformat(d)
+        if out and t - out[-1][1] == timedelta(days=1):
+            out[-1][1] = t
+        else:
+            out.append([t, t])
+    return ', '.join(f'{a:%Y-%m-%d}' + (f' to {b:%Y-%m-%d}' if b > a else '') for a, b in out)
+
+
+def days_unheard(r: dict, x: dict) -> tuple:
+    """Of the days in a silence that were looked at: (days land stations received other ships near it, days they received none)."""
+    days = {d: v for d, v in (r.get('days') or {}).items() if x['from'][:10] <= d <= (x['to'] or '9999')[:10]}
+    return sorted(d for d, v in days.items() if v['land']), sorted(d for d, v in days.items() if not v['land'])
+
+
 def silence_words(r: dict) -> dict:
     """The silences of a ship's AIS at land stations (scripts/ais_checks.py) in words, stored in the case as
     radio.words for the front page: a clause for the one-line statement, one for the state, sentences for 'Its own AIS',
@@ -190,6 +208,10 @@ def silence_words(r: dict) -> dict:
                      f"positions in that time came only through satellites, {heard}." if x['to'] else
                      f"Norwegian land stations last received its signal {utc(x['from'])}. Since then its {n} positions have "
                      f"come only through satellites, {heard}.")
+        with_, without = days_unheard(r, x)
+        if without:
+            lines[-1] += (f" Those were received on {day_spans(with_)}. On {day_spans(without)} land stations received no other ship "
+                          "near it either.")
         rows.append([x['from'], 'Land stations last received its signal; after this only satellites did'])
         if x['to']:
             rows.append([x['to'], f"Land stations received its signal again, at {pos(*x['to_at'])}"])
@@ -198,6 +220,46 @@ def silence_words(r: dict) -> dict:
                           f"Land stations have not received its signal since {last['from'][:10]}"),
             'state': f"Land stations received its signal again from {utc(last['to'])}." if last['to'] else '',
             'lines': lines, 'timeline': rows}
+
+
+def longest_gap(times: list) -> str:
+    t = [datetime.fromisoformat(x.replace('Z', '+00:00')) for x in sorted(times)]
+    if len(t) < 2:
+        return ''
+    a, b = max(zip(t, t[1:]), key=lambda p: p[1] - p[0])
+    h = (b - a).total_seconds() / 3600
+    return f"{h / 24:.1f} days ({utc(a.isoformat())} to {utc(b.isoformat())})" if h >= 48 else f"{h:.0f} hours ({utc(a.isoformat())} to {utc(b.isoformat())})"
+
+
+def coverage(c: dict) -> list:
+    """What the finding's data does not cover: [(label, value)]. Counts and measurements only; nothing is interpreted."""
+    if c.get('kind') == 'position_unconfirmed':
+        no = [x for x in c['satellite_checks'] if x['verdict'] == 'not_found']
+        alone = [x for x in no if not (x.get('controls') or {}).get('ships')]
+        rows = [('Images without the ship', str(len(no))),
+                ('Of these, images with no other ship to compare with', f"{len(alone)} of {len(no)}"
+                 + (f" ({', '.join(utc(x['time']) for x in alone)})" if 0 < len(alone) <= 3 else '')),
+                ('Longest time between two images', longest_gap([x['time'] for x in no]))]
+        for x in (c.get('radio') or {}).get('silences', []):
+            if x.get('not_heard'):
+                with_, without = days_unheard(c['radio'], x)
+                rows.append(('Days land stations received no other ship near it', f"{len(without)} of {len(with_) + len(without)}"
+                             + (f" ({day_spans(without)})" if without else '')))
+        rows += [('Where the ship was', 'Not known'), ('Why the AIS position was wrong', 'Not known')]
+    elif c.get('kind') == 'no_ais':
+        seen = [x for x in c['checks'] if x['result'] == 'beside']
+        rows = [('Images checked', f"{len(c['checks'])}, with the ship in {len(seen)}"),
+                ('Longest time between two images', longest_gap([x['time'] for x in c['checks']])),
+                ('Length measured by radar, image by image', ', '.join(str(x['other']['length_m']) for x in seen) + ' m'),
+                ('Whose ship it is', 'Not known')]
+    else:
+        return []
+    path = EVIDENCE / f"{c.get('ref')}.json"
+    if path.exists():
+        d = json.loads(path.read_text())
+        p = d['ais']['positions']
+        rows.append(('AIS positions in the data file', f"{utc(p[0][0])} to {utc(p[-1][0])}" if p else 'Only at the times of the images'))
+    return [r for r in rows if r[1]]
 
 
 def own_ais(c: dict) -> list:
@@ -365,6 +427,10 @@ def page(c: dict, has_preview: bool) -> str:
     own_html = ('<h2>Its own AIS</h2>' + ''.join(f'<p>{e(x)}</p>' for x in own) +
                 '<p class="note">From BarentsWatch historic AIS, which records for each message whether a Norwegian land station '
                 'or a satellite received it. How these checks work: <a href="../methodology.html">Method</a>.</p>') if own else ''
+    data_html = (f'<p><a href="{ref}.json">{ref}.json</a>: AIS positions, every radar check and the names of the satellite images.</p>'
+                 if (EVIDENCE / f'{ref}.json').exists() else '')
+    gaps = coverage(c)
+    gaps_html = ('<h2>Not covered</h2><table>' + ''.join(f'<tr><td>{e(a)}</td><td>{e(b)}</td></tr>' for a, b in gaps) + '</table>') if gaps else ''
     r = c.get('rules') or {}
     rules_html = ('Opened under ' + (f'<a href="../methodology.html#rules">rules version {r["version"]}</a>, ' if r.get('version') else '') +
                   f'<a href="https://github.com/henrfo/ArcticShadowTracker/tree/{e(r["commit"])}">code as it was then</a>.') if r.get('commit') else ''
@@ -407,6 +473,10 @@ def page(c: dict, has_preview: bool) -> str:
 {links_html}
 
 {own_html}
+
+{gaps_html}
+
+{'<h2>Data</h2>' + data_html if data_html else ''}
 
 <h2>Radar images{', circle at the AIS position' if c.get('kind') == 'position_unconfirmed' else ''}</h2>
 {f'<p>{e(ev)}</p>' if ev else ''}
@@ -463,6 +533,8 @@ def main() -> int:
     for c in findings + retracted:
         ok = preview(c, out / 'finding' / f"{c['ref']}.png")
         (out / 'finding' / f"{c['ref']}.html").write_text(page(c, ok), encoding='utf-8')
+        if (EVIDENCE / f"{c['ref']}.json").exists():
+            (out / 'finding' / f"{c['ref']}.json").write_text((EVIDENCE / f"{c['ref']}.json").read_text())
     now = datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
     (out / 'feed.xml').write_text(feed(findings, now), encoding='utf-8')
     print(f"{len(findings)} finding pages and feed.xml in {out}")

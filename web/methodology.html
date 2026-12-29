@@ -45,8 +45,9 @@ through cloud. This site compares the two, and publishes where they disagree.</p
 <h2>What is published</h2>
 <p><b>Findings</b>: radar contradicts AIS.</p>
 <ul>
-  <li>No ship at a ship's AIS position in two radar images in a row (three for ships not on a sanctions list), while radar
-      finds the other ships in the same images.</li>
+  <li>No ship at a ship's AIS position in two radar images in a row (three for ships not on a sanctions list). An image counts
+      only when the whole area within 0.8 nm is in it, nothing there stands out from the sea, and radar finds at least two in
+      three of the nearest other ships on AIS in the same image.</li>
   <li>A ship that is not on AIS, keeping close to one that is, in two radar images or more.</li>
 </ul>
 <p>A finding ends when radar shows the ship at its AIS position again, or when there are no new images. Each finding has
@@ -115,6 +116,9 @@ ships are not in it.</p>
 <p>Every entry names the version of the rules that opened it, and links to the code as it was then.</p>
 <table>
   <tr><th>Version</th><th>From</th><th>What changed</th></tr>
+  <tr><td>2</td><td>2026-12-29</td><td>Radar: an image that cannot tell (the ship at its edge, or a faint spot) no longer counts as
+    "no ship"; an image without the ship counts only if radar found other ships in it. Cables and pipelines: a crossing between
+    positions more than an hour apart is not counted. Earlier checks and entries were tested again.</td></tr>
   <tr><td>1</td><td>2026-12-29</td><td>First numbered version. Older entries name only the code.</td></tr>
 </table>
 

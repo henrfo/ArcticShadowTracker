@@ -34,6 +34,7 @@ SLOW_KN, SLOW_MIN = 4.0, 30
 TRANSIT_KN, DROP_FRACTION, DROP_NEAR_KM, DROP_MIN = 7.0, 0.4, 2.0, 10
 REPEAT_N = 3
 REPEAT_MAX_MEDIAN_KN = 6   # back-and-forth at working speed, not a transit over a winding/ring-shaped line
+CROSS_GAP_MIN = 60          # a crossing between two positions further apart in time than this is not counted
 MERGE_H = 6                 # episodes of one ship within this many hours are one event
 MAX_PLAUSIBLE_KN = 30
 LAYERS = Path(__file__).resolve().parent.parent / 'web' / 'layers.json'
@@ -168,6 +169,8 @@ def find_events(ship: dict, track: list) -> list:
     tree, geoms, meta = infrastructure._index()
     crossings = {}
     for a, b in zip(pts, pts[1:]):
+        if _t(b['msgtime']) - _t(a['msgtime']) > timedelta(minutes=CROSS_GAP_MIN):
+            continue
         seg = LineString([(a['longitude'], a['latitude']), (b['longitude'], b['latitude'])])
         for i in tree.query(seg):
             if geoms[i].intersects(seg):

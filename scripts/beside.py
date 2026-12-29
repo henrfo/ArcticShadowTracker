@@ -110,6 +110,10 @@ def look(cop: str, bw: str, mmsi: str, t: datetime, pts: list, stamp: str, scene
     near = min(pts, key=lambda q: abs((vw.parse(q['msgtime']) - t).total_seconds()))
     check = {'time': vw.iso(t), 'ship': {'lat': round(lat, 5), 'lon': round(lon, 5), 'course': near.get('courseOverGround'),
                                          'speed': near.get('speedOverGround')}, 'result': 'alone'}
+    try:
+        scene = copernicus.scene_at(cop, lat, lon, t) or scene
+    except Exception:
+        pass
     if scene:
         check['scene'] = scene
     sea = seastate.at(lat, lon, t)
@@ -197,7 +201,7 @@ def update(case: dict) -> None:
     seen = [c for c in case['checks'] if c['result'] == 'beside']
     case['since'] = seen[0]['time']
     case['last'] = {'lat': seen[-1]['other']['lat'], 'lon': seen[-1]['other']['lon'], 'speed': None, 'course': None}
-    lengths = sorted(c['other']['length_m'] for c in seen if c['other']['length_m'] >= 40)
+    lengths = sorted(c['other']['length_m'] for c in seen)
     case['radar_length_m'] = [lengths[0], lengths[-1]] if lengths else None
     tail = [c['result'] for c in case['checks'][-ALONE_TO_END:]]
     if len(tail) == ALONE_TO_END and all(r == 'alone' for r in tail):

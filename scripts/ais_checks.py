@@ -236,13 +236,13 @@ def link_radio(bw: str, a: dict, t: str, lat: float, lon: float) -> dict:
             'own_satellite': sum(p.get('stream') == 'satellite' for p in own), 'land': o['land'], 'ships': len(o['heard'])}
 
 
-def radio_words(r: dict, who: str, ship: str) -> str:
+def radio_words(r: dict, who: str) -> str:
     if not r or not r['own_satellite']:
         return ''
     span = f"In the {2 * LINK_HOURS} hours around that image"
     if not r['own_land'] and r['land'] >= LINK_LAND_MIN and r['ships'] >= HEARD_MIN_SHIPS:
         return (f" {span}, land stations received {r['land']:,} positions from {r['ships']} ships near there and none from "
-                f"{who}, whose {r['own_satellite']:,} positions came through satellites: its transmitter was not on {ship}.")
+                f"{who}, whose {r['own_satellite']:,} positions came through satellites.")
     return (f" {span}, land stations received {r['own_land']:,} positions from {who} and {r['land']:,} from "
             f"{r['ships']} other ships near there.")
 
@@ -278,11 +278,11 @@ def links(bw: str, cases: list, now: datetime) -> int:
             new[b['ref']].append({'key': key, 'ref': a['ref'], 'time': t, 'km': round(d, 1), 'radio': r, **where, 'text':
                 f"{utc(t)}: {nm(d)} from where {a['name']} ({a['ref']}) {how}, on {when}."
                 + size_words(radar_length(b), a.get('length_m'), 'this ship', a['name'])
-                + radio_words(r, a['name'], 'this ship')})
+                + radio_words(r, a['name'])})
             new[a['ref']].append({'key': key, 'ref': b['ref'], 'time': t, 'km': round(d, 1), 'radio': r, **where, 'text':
                 f"{utc(t)}: radar saw {seen_as(b)} {nm(d)} from where this ship {how}, on {when}."
                 + size_words(radar_length(b), a.get('length_m'), 'that ship', 'this ship')
-                + radio_words(r, 'this ship', 'that ship')})
+                + radio_words(r, 'this ship')})
     for c in open_:
         if new[c['ref']]:
             c['links'] = sorted(new[c['ref']], key=lambda l: l['time'])

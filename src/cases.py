@@ -14,7 +14,7 @@ from src import infra_watch, infrastructure
 
 CASES_PATH = Path(__file__).parent.parent / 'data' / 'cases.json'
 LOST_AFTER_DAYS = 7
-RULES_VERSION = 1         # raise by one whenever a rule or threshold that opens or ends an entry changes, and add the
+RULES_VERSION = 2         # raise by one whenever a rule or threshold that opens or ends an entry changes, and add the
                           # change to 'Rule versions' in web/methodology.html
 
 
@@ -149,6 +149,21 @@ def merge_infra(cases: list) -> int:
     return len(gone)
 
 
+def drop_sparse(cases: list) -> int:
+    """Set aside entries for repeated crossings that rest on positions too far apart in time to show any crossing
+    (infra_watch.CROSS_GAP_MIN, added in rules version 2). A stored track under 60 points holds every position there was."""
+    n = 0
+    for c in cases:
+        points = len(c.get('track') or [])
+        if (c.get('kind') == 'over_infrastructure' and c['status'] == 'noted' and c['types'] == ['repeated'] and points < 60
+                and c['minutes'] / max(points - 1, 1) > infra_watch.CROSS_GAP_MIN):
+            c['status'] = 'set_aside'
+            c['set_aside'] = {'by': 'rules', 'reason': f"It rested on {points} AIS positions in {round(c['minutes'] / 60)} hours, "
+                                                       "too few to show that the ship crossed the line."}
+            n += 1
+    return n
+
+
 def update_from_infra(cases: list, events: list) -> int:
     """Cases of kind 'over_infrastructure' from src/infra_watch.py events, one per event."""
     changes = 0
@@ -175,7 +190,7 @@ def update_from_infra(cases: list, events: list) -> int:
             'radar': [], 'satellite_checks': [], 'issue': None,
             'notified': {'opened': False, 'radar': 0, 'closed': False}, **fields})
         changes += 1
-    return changes + merge_infra(cases)
+    return changes + merge_infra(cases) + drop_sparse(cases)
 
 
 def update_from_identity(cases: list, ships: list, now: datetime) -> int:

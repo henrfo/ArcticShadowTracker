@@ -12,6 +12,8 @@ import json
 import sys
 from pathlib import Path
 
+from pages import is_finding  # noqa: E402
+
 BASE = Path(__file__).resolve().parent.parent
 PAGE = 'https://arcticshadowtracker.eu'
 LICENCE = ('AIS-derived fields: NLOD (BarentsWatch, Norwegian Coastal Administration). Sanctions fields: '
@@ -55,10 +57,10 @@ def main() -> int:
 
     rows = [{'ref': c.get('ref', ''), 'kind': c.get('kind') or 'dark_coastal', 'status': c['status'], 'name': c['name'],
              'mmsi': blank(c.get('mmsi')), 'imo': blank(c.get('imo')), 'category': c['watch'], 'flag': blank(c.get('country')),
-             'since_utc': c['since'], 'end_utc': c.get('end') or (c.get('back') or {}).get('time') or '',
+             'since_utc': c['since'], 'end_utc': c.get('end') or (c.get('back') or {}).get('time') or (c.get('ended') or {}).get('time') or '',
              'lat': c['last']['lat'], 'lon': c['last']['lon'], 'backtest': bool(c.get('backtest')),
              'rules_version': blank((c.get('rules') or {}).get('version')), 'code_commit': blank((c.get('rules') or {}).get('commit')),
-             'link': f"{PAGE}/#case={c.get('ref') or c['id']}"}
+             'link': f"{PAGE}/finding/{c['ref']}.html" if is_finding(c) and c.get('ref') else f"{PAGE}/#case={c.get('ref') or c['id']}"}
             for c in sorted(cases, key=lambda c: c.get('ref', ''))]
     write(out, 'cases', rows, watch['updated'])
     print(f"Exported {len(ships)} ships and {len(rows)} cases to {out}")

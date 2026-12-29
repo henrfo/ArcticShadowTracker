@@ -5,7 +5,9 @@ Is each large ship where its AIS says? Checked against Sentinel-1 radar on every
 For a ship and a radar image that covers its AIS position:
     1. take the AIS position at the second the image was taken (see ais_position for which fixes count),
     2. download a small box (~22 km) around it and find ship-sized objects (src/radar.py),
-    3. 'confirmed' if one is within MATCH_KM, 'not_found' if the image covers the spot and nothing is there.
+    3. 'confirmed' if one is within MATCH_KM, 'not_found' if the image covers the spot and nothing is there,
+       'unclear' if something is there that is too small or too near the image edge to tell, 'no_coverage' if the
+       image does not cover the spot (radar.ship_at).
 
 Who is checked, most pressing first, up to RUN_CHECKS a run and MONTH_UNITS of satellite quota a month:
     0. ships with an open position case: every new pass adds an image to the case
@@ -17,7 +19,9 @@ Who is checked, most pressing first, up to RUN_CHECKS a run and MONTH_UNITS of s
 Positions nearer land than COAST_KM are not checked: islands and quays look like ships.
 
 A case opens after NEED_SANCTIONED images in a row without the ship for a sanctioned ship, NEED_OTHER for any other.
-Measured 2026-12-07: 81 of 81 checks of ships known to be there found them.
+An image without the ship counts only if radar found at least two of three other ships on AIS in it (counts).
+Measured 2026-12-29 on 51 stored images: 20 of 20 with the ship were confirmed again. Of the 31 stored as 'not_found',
+13 stayed so (11 of them JASMINE 8); the rest were ships at an image edge or measured too short under the old rule.
 
 Results: data/verified.json (per ship, last checks). Cases: data/cases.json. Quota used: data/units.json.
 
@@ -64,9 +68,10 @@ MAX_IMAGES = 20           # new images for open cases, per run
 RUN_CHECKS = 40           # ships checked per run
 MONTH_UNITS = 6000        # of Copernicus's 10,000 a month; past this only cases and sanctioned ships are checked
 KEEP_CHECKS = 10          # checks kept per sanctioned ship
-KEEP_OTHER = 4            # ... per other ship
+KEEP_OTHER = 6            # ... per other ship
 BIG_M = 100               # the detector finds ships this long reliably
 STILL_KN = 1.0
+UNUSABLE = ('no_coverage', 'unclear')      # the image cannot tell: kept in the archive, counts neither way
 COAST_KM = 5
 NEED_SANCTIONED, NEED_OTHER = 2, 3
 SPENT = [0.0]             # satellite quota used by this run
@@ -149,10 +154,10 @@ def controls(cop: str, bw: str, lat: float, lon: float, t: datetime, mmsi: str) 
         except Exception:
             continue
         SPENT[0] += copernicus.units(vh.shape[1], vh.shape[0])
-        cy, cx = vh.shape[0] // 2, vh.shape[1] // 2
-        if np.isnan(vh[cy - 3:cy + 4, cx - 3:cx + 4]).mean() > 0.5:
-            continue                                   # not in this image
-        found = any(km(o['lat'], o['lon'], x['lat'], x['lon']) <= x['reach_km'] for o in radar.detect_ships(vh, box))
+        seen = radar.ship_at(vh, box, x['lat'], x['lon'], x['reach_km'])['verdict']
+        if seen in ('no_coverage', 'unclear'):
+            continue                                   # this image cannot tell
+        found = seen == 'confirmed'
         out.append({'name': ' '.join((names.get(x['mmsi']) or x['mmsi']).split()), 'mmsi': x['mmsi'],
                     'km': round(d), 'found': found})
     return {'v': 2, 'ships': len(out), 'found': sum(c['found'] for c in out), 'list': out}
@@ -179,18 +184,17 @@ def look(cop: str, ship: dict, t: datetime, lat: float, lon: float, keep_image: 
     h, w = vh.shape
     SPENT[0] += copernicus.units(w, h)
     result = {'time': iso(t), 'ais': {'lat': round(lat, 5), 'lon': round(lon, 5)}, 'bbox': bbox}
-    if scene:
-        result['scene'] = scene
-    if np.isnan(vh[h // 2 - 2:h // 2 + 3, w // 2 - 2:w // 2 + 3]).mean() > 0.5:
-        result['verdict'] = 'no_coverage'
+    seen = radar.ship_at(vh, bbox, lat, lon, MATCH_KM)
+    result.update({k: v for k, v in seen.items() if k != 'length_m'})
+    if result['verdict'] == 'no_coverage':
         return result
-    near = sorted((km(e['lat'], e['lon'], lat, lon), e) for e in radar.detect_ships(vh, bbox) if e['length_m'] >= 60)
-    if near and near[0][0] <= MATCH_KM:
-        result['verdict'] = 'confirmed'
-        result['km'] = round(near[0][0], 2)
-    else:
-        result['verdict'] = 'not_found'
     if keep_image or result['verdict'] == 'not_found':
+        try:
+            scene = copernicus.scene_at(cop, lat, lon, t) or scene
+        except Exception:
+            pass
+        if scene:
+            result['scene'] = scene
         stamp = iso(t).replace('-', '').replace(':', '')
         result['image'] = radar.save_png(vh, f"verify-{ship['mmsi']}-{stamp}.png")
         sea = seastate.at(lat, lon, t)
@@ -298,7 +302,7 @@ def new_checks(cop: str, bw: str, ship: dict, since: datetime, now: datetime, ha
         except Exception as exc:
             print(f"  {ship['name']} {p['time']}: check failed: {exc}")
             continue
-        if r['verdict'] == 'no_coverage':
+        if r['verdict'] in UNUSABLE:
             continue
         out.append(r)
         done.append(t)
@@ -306,14 +310,23 @@ def new_checks(cop: str, bw: str, ship: dict, since: datetime, now: datetime, ha
     return out, pts
 
 
+def counts(c: dict) -> bool:
+    """A 'no ship' image counts towards a finding only if radar saw the other ships on AIS in that same image: at least
+    one, and at most one of three missed."""
+    k = c.get('controls') or {}
+    return c['verdict'] == 'not_found' and (k.get('ships') or 0) >= 1 and k['found'] / k['ships'] >= 2 / 3
+
+
 def record_case(cases: list, ship: dict, checks: list, pts: list, need: int = NEED_SANCTIONED) -> dict | None:
-    """A position case when the last `need` usable images show no ship; an existing one gets the new images."""
+    """A position case when the last `need` images that count show no ship; an existing one gets the new images."""
     case = next((c for c in cases if c.get('kind') == 'position_unconfirmed' and c['mmsi'] == ship['mmsi']
                  and c['status'] in ('noted', 'dark')), None)
     if case:
         checks = sorted({c['time']: c for c in case['satellite_checks'] + checks}.values(), key=lambda c: c['time'])
-    elif len(checks) < need or any(c['verdict'] != 'not_found' for c in checks[-need:]):
-        return None
+    else:
+        usable = [c for c in checks if c['verdict'] == 'confirmed' or counts(c)]
+        if len(usable) < need or any(c['verdict'] != 'not_found' for c in usable[-need:]):
+            return None
     seen = [c for c in checks if c['verdict'] == 'confirmed']
     first_no = next((c for c in checks if c['verdict'] == 'not_found' and (not seen or c['time'] > seen[-1]['time'])), None)
     a = checks[-1]['ais']
@@ -480,7 +493,7 @@ def main() -> int:
             rec['name'], rec['watch'] = s['name'], s['watch']
             if jump:
                 rec['jump'] = jump
-            rec['checks'] = [c for c in rec['checks'] if c['verdict'] != 'no_coverage']
+            rec['checks'] = [c for c in rec['checks'] if c['verdict'] not in UNUSABLE]
             newest = max((parse(c['time']) for c in rec['checks']), default=now - timedelta(hours=LOOKBACK_H))
             for sc in scenes:
                 t = parse(sc['time'])
@@ -495,7 +508,7 @@ def main() -> int:
                 except Exception as exc:
                     print(f"  {s['name']} {sc['time']}: check failed: {exc}")
                     continue
-                if r['verdict'] == 'no_coverage':
+                if r['verdict'] in UNUSABLE:
                     continue
                 used += 1
                 rec['checks'].append(r)

@@ -41,6 +41,9 @@ MIN_LENGTH_M = 30
 MAX_LENGTH_M = 1000
 EDGE_MASK_M = 1000               # ignore detections this close to no-data
 
+SHIP_M = 60                      # ship_at: a bright spot at least this long is a ship ...
+EDGE_CONTRAST_DB = 15.0          # ... and near the image's edge, where noise is stronger, at least this bright
+
 logger = logging.getLogger('radar')
 _LAND = None
 
@@ -104,6 +107,46 @@ def detect_ships(vh: np.ndarray, bbox: list) -> list:
         })
     logger.info("  %dx%d px @ %.0f m -> %d ships", w, h, res, len(ships))
     return ships
+
+
+def ship_at(vh: np.ndarray, bbox: list, lat: float, lon: float, reach_km: float) -> dict:
+    """Is there a ship within reach_km of (lat, lon)? {'verdict', 'km', 'length_m'}. Four answers, so that an image that
+    cannot tell is never read as 'no ship' (measured 2026-12-29 on 51 images: scripts/verify_watched.py):
+
+        confirmed     a bright spot of a ship's size; within EDGE_MASK_M of the image's edge it must stand out more
+        unclear       something bright, but too small or too weak to call a ship
+        no_coverage   nothing bright, but the image does not cover the whole circle
+        not_found     the whole circle is in the image and nothing in it stands out from the sea
+    """
+    h, w = vh.shape
+    res = pixel_size_m(bbox, w)
+    nodata = np.isnan(vh)
+    power = np.nan_to_num(vh, nan=0.0)
+    win = max(int(BACKGROUND_M / res) | 1, 3)
+    share = np.maximum(uniform_filter((~nodata).astype(float), size=win, mode='reflect'), 1 / win ** 2)
+    background = np.maximum(_db(uniform_filter(power, size=win, mode='reflect') / share), BACKGROUND_FLOOR_DB)
+    contrast = _db(power) - background
+    y, x = np.mgrid[:h, :w]
+    row, col = (bbox[3] - lat) / (bbox[3] - bbox[1]) * h - 0.5, (lon - bbox[0]) / (bbox[2] - bbox[0]) * w - 0.5
+    dist = np.hypot(y - row, x - col) * res
+    circle = dist <= reach_km * 1000
+    blobs, _ = label((contrast > CONTRAST_DB) & ~nodata, np.ones((3, 3)))
+    edge = binary_dilation(nodata, iterations=max(int(EDGE_MASK_M / res), 1)) if nodata.any() else nodata
+    best = None
+    for i in np.unique(blobs[circle]):
+        if not i:
+            continue
+        ys, xs = np.nonzero(blobs == i)
+        length = (max(np.ptp(ys), np.ptp(xs)) + 1) * res
+        need = EDGE_CONTRAST_DB if edge[ys, xs].any() else CONTRAST_DB
+        ship = SHIP_M <= length <= MAX_LENGTH_M and len(ys) >= 2 and contrast[ys, xs].max() >= need
+        found = {'verdict': 'confirmed' if ship else 'unclear', 'km': round(float(dist[ys, xs].min()) / 1000, 2),
+                 'length_m': round(length)}
+        if best is None or (found['verdict'] != 'confirmed', found['km']) < (best['verdict'] != 'confirmed', best['km']):
+            best = found
+    if best:
+        return best
+    return {'verdict': 'no_coverage' if (nodata & circle).any() or not circle.any() else 'not_found'}
 
 
 def save_png(vh: np.ndarray, name: str) -> str:

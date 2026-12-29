@@ -103,12 +103,12 @@ def feed():
 @app.route('/finding/<name>')
 def finding(name):                   # finding/AST-2026-005.html and its link-preview image, built by scripts/pages.py
     import re
-    m = re.fullmatch(r'AST-\d{4}-\d{3}\.(html|png)', name)
+    m = re.fullmatch(r'AST-\d{4}-\d{3}\.(html|png|json)', name)
     if not m:
         return Response('Not found', status=404)
     upstream = requests.get(f'{PAGES}/finding/{name}', timeout=15)
     return Response(upstream.content, status=upstream.status_code,
-                    mimetype='text/html' if m.group(1) == 'html' else 'image/png', headers={'Cache-Control': 'no-store'})
+                    mimetype={'html': 'text/html', 'png': 'image/png', 'json': 'application/json'}[m.group(1)], headers={'Cache-Control': 'no-store'})
 
 
 @app.route('/layers.json')

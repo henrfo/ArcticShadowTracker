@@ -74,7 +74,7 @@ def infra_sentence(c: dict) -> str:
     if 'slowdown' in c['types'] and c.get('from_kn'):
         parts.append(f"slowed sharply from {c['from_kn']:.0f} kn")
     if c.get('slow_minutes'):
-        parts.append(f"spent {duration(c['slow_minutes'])} at {c['speed_min']}-{c['speed_max']} kn directly over {lines}")
+        parts.append(f"spent {duration(c['slow_minutes'])} at {c['speed_min']}-{c['speed_max']} kn within {nm(2 if 'slowdown' in c['types'] else 1)} of {lines}")
     if 'repeated' in c['types'] and c.get('crossings'):
         parts.append(f"crossed {'them' if len(c['lines']) > 1 else 'it'} {c['crossings']} times"
                      + (f" over {duration(c['minutes'])}" if c['minutes'] >= 90 else ''))
@@ -115,7 +115,7 @@ def opened_text(c: dict) -> tuple:
                           [f"- {r}" for r in c['reasons']] + ['', f"Map: {link(c)}"])
         return t, body
     if c.get('kind') == 'over_infrastructure':
-        t = title(c, f"{'Slowdown' if 'slowdown' in c['types'] else 'Loitering'} over {c['lines'][0]}")
+        t = title(c, f"{'Slowed down near' if 'slowdown' in c['types'] else 'Slow near' if 'slow' in c['types'] else 'Crossed'} {c['lines'][0]}")
         body = '\n'.join([
             f"**{c['name']}** ({c.get('ship_type') or 'ship'}, {c['country']} flag) {infra_sentence(c)}.",
             '',
@@ -123,7 +123,7 @@ def opened_text(c: dict) -> tuple:
             f"- Where: {place(c['last']['lat'], c['last']['lon'])}",
             f"- IMO {c.get('imo') or '?'} · MMSI {c['mmsi']}" + (f" · sanctioned/listed by: {sources(c['sanction_sources'])}" if c.get('sanction_sources') else ''),
             '',
-            "Ships cross cables and pipelines all the time; loitering or slowing sharply right over one is rare "
+            "Ships cross cables and pipelines all the time; lying slow or slowing sharply near one is rare "
             "(about once a week among watched ships). This is a record of behaviour, not a finding of intent.",
             f"Map: {link(c)}",
         ])

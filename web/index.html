@@ -455,7 +455,10 @@ const radarText = x => x.verdict === 'found' && x.echo.km_from_expected <= 5
   : 'Satellite image: does not cover where it should be';
 
 function summary(c) {           // one line, shown collapsed
-  if (c.kind === 'over_infrastructure') return `${c.types.includes('slowdown') ? 'Slowdown' : 'Loitering'} over ${c.lines.join(' and ')}, ${utc(c.since)}`;
+  if (c.kind === 'over_infrastructure') {
+    const over = c.lines.join(' and ');
+    return `${c.types.includes('slowdown') ? `Slowed down near ${over}` : c.types.includes('slow') ? `Slow near ${over}` : `Crossed ${over} ${c.crossings} times`}, ${utc(c.since)}`;
+  }
   if (c.kind === 'position_unconfirmed') {
     const no = c.satellite_checks.filter(x => x.verdict === 'not_found');
     const said = c.radio?.words?.statement;          // written by scripts/ais_checks.py (scripts/pages.py silence_words)
@@ -476,9 +479,9 @@ function timeline(c) {          // [time or null, observation], in order
   const t = [];
   if (c.kind === 'over_infrastructure') {
     if (c.speed_before != null) t.push([null, `Before: ${c.speed_before >= 7 ? 'in transit at' : 'at'} ${Math.round(c.speed_before)} kn`]);
-    t.push([c.since, `Over ${c.lines.join(' and ')} at ${pos(c.last.lat, c.last.lon)}` +
+    t.push([c.since, `Near ${c.lines.join(' and ')} at ${pos(c.last.lat, c.last.lon)}` +
                      (c.types.includes('slowdown') && c.from_kn ? `; slowed sharply from ${Math.round(c.from_kn)} kn` : '')]);
-    if (c.slow_minutes) t.push([null, `${dur(c.slow_minutes)} at ${c.speed_min}–${c.speed_max} kn directly over the ${infraWord(c)}`]);
+    if (c.slow_minutes) t.push([null, `${dur(c.slow_minutes)} at ${c.speed_min}–${c.speed_max} kn within ${nm(c.types.includes('slowdown') ? 2 : 1)} of the ${infraWord(c)}`]);
     if (c.types.includes('repeated') && c.crossings) t.push([null, `Crossed ${c.lines.length > 1 ? 'them' : 'it'} ${c.crossings} times`]);
     if (c.end) t.push([c.end, `Left the ${infraWord(c)}`]);
     if (c.stopped_after) t.push([c.stopped_after.time, `Stopped${c.stopped_after.near ? ' near ' + c.stopped_after.near : ''}, ` +

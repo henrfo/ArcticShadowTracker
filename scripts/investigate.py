@@ -192,6 +192,8 @@ def check_infra(case: dict, now: datetime, cop_token: str, bw_token: str, budget
         if r['verdict'] == 'confirmed' and 'image' not in r:        # keep the picture: it's the evidence
             vh = copernicus.download_vh(cop_token, r['bbox'], r['time'])
             r['image'] = radar.save_png(vh, f"infra-{case['mmsi']}-{r['time'].replace('-', '').replace(':', '')}.png")
+        if r['verdict'] == 'unclear':
+            continue
         case.setdefault('satellite_checks', []).append(r)
         log.info("  %s over %s: satellite %s -> %s", case['name'], case['lines'], r['time'], r['verdict'])
     return used
