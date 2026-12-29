@@ -459,12 +459,12 @@ def confirm_all(cop: str, store: dict, used: list) -> int:
     return len(todo)
 
 
-def echoes(store_dir: Path, now: datetime) -> dict:
-    """For the page: the last ECHO_DAYS days of the scan, and every object without AIS that held at 10 m. An object that
+def echoes(store_dir: Path, now: datetime, days: int = ECHO_DAYS) -> dict:
+    """For the page: the last `days` days of the scan, and every object without AIS that held at 10 m. An object that
     is the other ship of a finding (scripts/ais_checks.py sightings, within 1.5 km and 10 minutes) names it."""
     from ais_checks import sightings
     from pages import is_finding
-    since = iso(now - timedelta(days=ECHO_DAYS))
+    since = iso(now - timedelta(days=days))
     passes = sorted((p for f in sorted((store_dir / 'detections').glob('*.json')) for p in json.loads(f.read_text())['passes']
                      if p['time'] >= since), key=lambda p: p['time'])
     cases = json.loads((store_dir / 'cases.json').read_text())['cases'] if (store_dir / 'cases.json').exists() else []
@@ -485,7 +485,7 @@ def echoes(store_dir: Path, now: datetime) -> dict:
                         'image': c['image'], 'bbox': c['bbox'], 'seen_twice': bool(o.get('seen_twice')),
                         'near': {'name': n.get('name'), 'mmsi': n['mmsi'], 'km': n['km']} if n else None, **({'ref': ref} if ref else {})})
     sized = [o for p in passes for o in p['detections'] if o.get('ship_sized') and not o.get('inside_12nm')]
-    return {'from': since, 'to': iso(now), 'days': ECHO_DAYS, 'areas': len(AREAS), 'passes': len(passes),
+    return {'from': since, 'to': iso(now), 'days': days, 'areas': len(AREAS), 'passes': len(passes),
             'km2': sum(p['km2_outside_12nm'] for p in passes), 'on_ais': sum(o.get('kind') == 'ais' for o in sized),
             'looked': looked, 'echoes': out}
 

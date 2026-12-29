@@ -71,6 +71,7 @@ jobs:
           cp data/jamming.json site/ 2>/dev/null || echo "no GPS interference data"
           cp data/radio.json site/ 2>/dev/null || echo "no radio state yet"     # read back next run (src/radio.py), not committed
           python scripts/scan.py --echoes site/echoes.json || echo "no sea scan for the page"
+          python scripts/replay.py site/replay.json || echo "no longer replay: the page shows its 7 days"
           cp web/methodology.html site/
           python scripts/export.py site
           python scripts/pages.py site        # a page per finding, link-preview images, feed.xml

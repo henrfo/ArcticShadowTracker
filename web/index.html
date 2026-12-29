@@ -125,6 +125,7 @@
   #map.replaying.nopics #rinset, #map.replaying.nopics #rzoom { display:none; }   /* replay without the satellite pictures */
   #rinset .card { background:rgba(24,25,27,.95); border:1px solid var(--line); border-radius:6px; padding:6px; cursor:pointer;
                   animation:cardin .6s ease-out; transition:opacity .4s; }             /* a picture fades in, and out as it ages */
+  @media (max-height:920px) { #rinset .card:nth-child(2) { display:none; } }      /* no room above the replay bar */
   #rinset .card.out { opacity:0 !important; pointer-events:none; }
   @keyframes cardin { from { opacity:0; } }
   #rinset .pic { position:relative; aspect-ratio:1; background:#000; overflow:hidden; }
@@ -290,6 +291,7 @@ map.createPane('infra').style.zIndex = 350;              // under ships and evid
 const shipsLayer = L.layerGroup().addTo(map);
 const evidence = L.layerGroup().addTo(map);      // what's shown for the selected case
 let active = null, UPDATED = null, SHIPS = [], SEEN = {}, GROUPS = {}, CASES = [], LINKED = new Set(), OTHERS = null, LAYERS_CONTROL = null;
+let PAST = null;                // the replay before the 7 days of watch.json (scripts/replay.py)
 let ECHOES = null;              // the sea scan: ships on radar that are not on AIS (scripts/scan.py --echoes)
 const HIDDEN = new Set(JSON.parse(localStorage.getItem('hidden') || '[]'));   // categories switched off in the key
 
@@ -358,6 +360,7 @@ function drawTrack(s, color, layer, focus) {
 }
 
 function activate(row, show) {
+  if (row && replay.on()) replay.stop();                    // its details are about now
   active?.classList.remove('active');
   active = row; row?.classList.add('active');
   map.getContainer().classList.toggle('focus', !!row);      // dim the other tracks
@@ -946,15 +949,15 @@ function legend(groups) {        // the map key; click a category to show or hid
   const tt = el('button', 'tt', tracksOn() ? 'Hide tracks' : 'Show tracks'); tt.dataset.tracks = ''; key.appendChild(tt);
   tt.onclick = e => { L.DomEvent.stop(e); setTracks(!tracksOn()); };
   box.appendChild(key);
-  const rp = el('button', 'rp', 'Replay the last 7 days'); rp.onclick = () => replay.start(); box.appendChild(rp);
+  const rp = el('button', 'rp', `Replay the last ${replay.days()} days`); rp.title = 'Space starts and pauses it'; rp.onclick = () => replay.start(); box.appendChild(rp);
   setTracks(tracksOn());
   L.DomEvent.disableClickPropagation(box);
   new (L.Control.extend({ onAdd: () => box }))({ position: 'topleft' }).addTo(map);
 }
 
-// ---------- replay: where the ships on the map were over the last 7 days, and when each radar image was taken ----------
+// ---------- replay: where the ships were over the last 7 days and, hourly from the archive, up to 30 days, and when each radar image was taken ----------
 const replay = (() => {
-  const DAYS = 7, layer = L.layerGroup(), bar = L.DomUtil.create('div', '', map.getContainer());
+  const DAYS = 7, TRAIL = 3 * 864e5, layer = L.layerGroup(), bar = L.DomUtil.create('div', '', map.getContainer());
   bar.id = 'replay';
   const inset = L.DomUtil.create('div', '', map.getContainer()); inset.id = 'rinset';      // the radar image of the moment
   L.DomEvent.disableClickPropagation(inset); L.DomEvent.disableScrollPropagation(inset);
@@ -962,7 +965,7 @@ const replay = (() => {
   const clock = L.DomUtil.create('div', '', map.getContainer()); clock.id = 'rclock';      // the replay's date and time, large on the map
   clock.innerHTML = '<div class="t"></div><div class="d"></div>';
   bar.innerHTML = '<button data-a="play">Pause</button><input type="range" min="0" max="1000" value="0">' +
-                  '<select title="Speed"><option value="90">Slow</option><option value="40" selected>Normal</option><option value="15">Fast</option></select>' +
+                  '<select title="Speed"><option value="10">Slow</option><option value="5" selected>Normal</option><option value="2">Fast</option></select>' +
                   `<button data-a="pics">${picsOn() ? 'Hide pictures' : 'Show pictures'}</button>` +
                   `<button data-a="tracks" data-tracks>${tracksOn() ? 'Hide tracks' : 'Show tracks'}</button><button data-a="close">Close</button>`;
   L.DomEvent.disableClickPropagation(bar); L.DomEvent.disableScrollPropagation(bar);
@@ -982,6 +985,7 @@ const replay = (() => {
   function trailTo(pts, t) {                                 // the track up to t, as segments; no line across silences over GAP
     const segs = []; let cur = [];
     for (let i = 0; i < pts.length && pts[i][0] <= t; i++) {
+      if (pts[i][0] < t - TRAIL) continue;                    // only the last days of it, or the map fills up
       if (i && pts[i][0] - pts[i - 1][0] > GAP) { if (cur.length > 1) segs.push(cur); cur = []; }
       cur.push([pts[i][1], pts[i][2]]);
     }
@@ -1002,12 +1006,18 @@ const replay = (() => {
   }
   function build() {
     layer.clearLayers();
-    ships = SHIPS.filter(s => !s.positions?.unreliable).map(s => {     // corrupt AIS stays out of the replay
+    const here = new Set(SHIPS.map(s => String(s.mmsi))), past = PAST?.ships || {};
+    const left = Object.entries(past).filter(([m]) => !here.has(m)).map(([m, s]) => ({ ...s, mmsi: m, gone: true }));      // no longer in the area
+    ships = [...SHIPS, ...left].filter(s => !s.positions?.unreliable && groupOf(s) in GROUP).map(s => {     // corrupt AIS stays out of the replay
       const pts = [...(s.history || []), ...(s.track || [])].map(p => [UPDATED - p[2] * 60e3, p[0], p[1]]);
-      pts.push([new Date(s.last.time).getTime(), s.last.lat, s.last.lon]);
+      if (s.last) pts.push([new Date(s.last.time).getTime(), s.last.lat, s.last.lon]);
+      const from = Math.min(...pts.map(p => p[0]));
+      (past[s.mmsi]?.points || []).forEach(p => { if (p[0] * 60e3 < from) pts.push([p[0] * 60e3, p[1], p[2]]); });      // hourly, from the archive
       pts.sort((a, b) => a[0] - b[0]);
       const g = groupOf(s), dot = L.circleMarker([0, 0], { radius: 4, color: '#111', weight: 1, fillColor: g === 'sanctioned' ? '#0e0f11' : css(g), fillOpacity: 1, className: 'rdot', ...(g === 'sanctioned' ? { color: css(g), weight: 2 } : {}) })
         .bindTooltip(`${named(s)} · ${LABEL[s.watch] || ''}`, { direction: 'top', offset: [0, -6] });
+      if (!s.gone) dot.on('click', e => { L.DomEvent.stopPropagation(e);           // back to now, with this ship's details open
+        document.querySelector(`#ships .row[data-mmsi="${s.mmsi}"]`)?.click(); });
       const label = tag([0, 0], named(s), css(g));
       const open = CASES.filter(c => isFinding(c) && [c.mmsi, c.beside?.mmsi].map(String).includes(String(s.mmsi)))   // tied to a finding:
         .map(c => [new Date(c.since).getTime(), isEnded(c) ? new Date(c.ended.time).getTime() : Infinity]);         // named while it is open
@@ -1030,7 +1040,7 @@ const replay = (() => {
           farWhat: a?.kind === 'position_unconfirmed' ? `last on its own track, ${day}` : `AIS went quiet, ${day}` });
       });
     });
-    (ECHOES?.echoes || []).filter(x => !x.ref).forEach(x => events.push({ c: { ref: `echo ${x.time} ${x.lat}` }, x, kind: 'image', ring: false,
+    ((PAST || ECHOES)?.echoes || []).filter(x => !x.ref).forEach(x => events.push({ c: { ref: `echo ${x.time} ${x.lat}` }, x, kind: 'image', ring: false,
       echo: true, t: new Date(x.time).getTime(), lat: x.lat, lon: x.lon, name: 'Ship not on AIS', what: echoWhat(x) }));
     events.forEach(e => { e.text = e.what ? `${e.name}: ${e.what}` : e.name; });
     events.sort((a, b) => a.t - b.t);
@@ -1056,6 +1066,7 @@ const replay = (() => {
       e.on = false; e.op = '';
     });
   }
+  const PLAIN = /^(button|a|input|select|textarea|summary)$/i;
   // How strong an event is at time `now`: full when it happens, gone FADE later. Only the newest event of each finding
   // and kind carries its label, so a place imaged often is named once.
   function strength(now) {
@@ -1159,28 +1170,38 @@ const replay = (() => {
   }
   function frame(ts) {
     if (!playing) return;
-    const dt = last ? ts - last : 0; last = ts;
+    const dt = last ? Math.min(ts - last, 100) : 0; last = ts;      // no leap after the tab was in the background
     if (ts < holdUntil) { requestAnimationFrame(frame); return; }               // a radar image is on screen
     const before = now;
-    now += dt * (t1 - t0) / (Number(speed.value) * 1000);
+    now += dt * 86400 / Number(speed.value);                        // the speed is seconds per day
     const hit = events.find(e => e.t > before && e.t <= now && e.x.image);
     if (hit && picsOn()) { now = hit.t; holdUntil = ts + PAUSE_MS; }      // stop on a radar image only when pictures are shown
-    if (now >= t1) { now = t1; playing = false; playBtn.textContent = 'Play'; }
+    if (now >= t1) { now = t1; playing = false; playBtn.textContent = 'Play'; if (auto) setTimeout(() => { if (auto && !playing) stop(); }, 2500); }
     draw();
     if (playing) requestAnimationFrame(frame);
   }
   function play(on) { playing = on; playBtn.textContent = on ? 'Pause' : 'Play'; last = 0; if (on) { if (now >= t1) now = t0; requestAnimationFrame(frame); } }
-  playBtn.onclick = () => play(!playing);
-  slider.oninput = () => { now = t0 + slider.value / 1000 * (t1 - t0); draw(); };
+  const toggle = () => { auto = false; play(!playing); };
+  playBtn.onclick = toggle;
+  slider.oninput = () => { auto = false; now = t0 + slider.value / 1000 * (t1 - t0); draw(); };
   closeBtn.onclick = () => stop();
-  function start() {
-    if (OTHERS && map.hasLayer(OTHERS)) { OTHERS.remove(); OTHERS._off = true; }
-    activate(null); t1 = UPDATED.getTime(); t0 = t1 - DAYS * 864e5; now = t0; shown = ''; holdUntil = 0; inset.replaceChildren();
+  const on = () => map.getContainer().classList.contains('replaying');
+  const start0 = () => PAST?.from ? Math.min(new Date(PAST.from).getTime(), UPDATED - DAYS * 864e5) : UPDATED - DAYS * 864e5;
+  let auto = false;                                      // started by itself: the map of now comes back at the end
+  addEventListener('keydown', e => {                     // space: pause, go on, or start
+    if (e.code !== 'Space' || e.ctrlKey || e.metaKey || e.altKey || !UPDATED || document.querySelector('dialog[open]')) return;
+    if (PLAIN.test(e.target.tagName) && !(bar.contains(e.target) && (e.target === playBtn || e.target === slider))) return;      // space keeps its use there
+    e.preventDefault(); if (!e.repeat) on() ? toggle() : start();
+  });
+  function start(byItself) {
+    auto = byItself === true;
+    if (OTHERS && map.hasLayer(OTHERS)) { OTHERS.remove(); OTHERS.hidden_ = true; }
+    activate(null); t1 = UPDATED.getTime(); t0 = start0(); now = t0; shown = ''; holdUntil = 0; inset.replaceChildren();
     build(); layer.addTo(map); map.getContainer().classList.add('replaying'); map.on('move zoom resize', lines); draw(); play(true);
   }
-  function stop() { play(false); layer.remove(); map.getContainer().classList.remove('replaying'); map.off('move zoom resize', lines); zoom.innerHTML = ''; declutterStatic();
-                   if (OTHERS?._off) { OTHERS.addTo(map); OTHERS._off = false; } }
-  return { start, stop, seek: t => { now = new Date(t).getTime(); draw(); }, pause: () => play(false) };
+  function stop() { auto = false; play(false); layer.remove(); map.getContainer().classList.remove('replaying'); map.off('move zoom resize', lines); zoom.innerHTML = ''; declutterStatic();
+                   if (OTHERS?.hidden_) { OTHERS.addTo(map); OTHERS.hidden_ = false; } }
+  return { start, stop, on, days: () => Math.round((UPDATED - start0()) / 864e5), seek: t => { now = new Date(t).getTime(); draw(); }, pause: () => play(false) };
 })();
 
 function drawOthers(d) {          // every other ship on AIS: faint dots, a hint of the traffic around
@@ -1253,14 +1274,19 @@ function drawLayers(d) {
 
 const getJSON = url => fetch(url, { cache: 'no-store' }).then(r => r.ok ? r.json() : null).catch(() => null);
 Promise.all([getJSON('watch.json'), getJSON('cases.json'), getJSON('layers.json'), getJSON('verified.json'), getJSON('seen.json'),
-             getJSON('status.json'), getJSON('others.json'), getJSON('jamming.json'), getJSON('echoes.json')])
-.then(([watch, cases, layers, verified, seen, status, others, jamming, echoes]) => {
+             getJSON('status.json'), getJSON('others.json'), getJSON('jamming.json'), getJSON('echoes.json'), getJSON('replay.json')])
+.then(([watch, cases, layers, verified, seen, status, others, jamming, echoes, past]) => {
+  PAST = past;
   drawLayers(layers);
   drawOthers(others);
   drawJamming(jamming);
   ECHOES = echoes; drawEchoes(echoes);
   if (!watch) throw new Error('no data');
   render(watch, cases?.cases || [], verified || {}, seen || {}, status);
+  // the replay starts by itself once the map is in view, unless the link is to one ship or entry or less motion is asked for
+  if (!location.hash && !matchMedia('(prefers-reduced-motion: reduce)').matches)
+    new IntersectionObserver((v, o) => { if (v.some(x => x.isIntersecting)) { o.disconnect(); if (!active && !replay.on()) replay.start(true); } },
+                             { threshold: .4 }).observe(map.getContainer());
 }).catch(() => { $('list').innerHTML = '<div class="empty">Could not load ship data.</div>'; });
 
 $('about-link').onclick = () => $('about').showModal();
