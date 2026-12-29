@@ -32,6 +32,12 @@ are those recovered from earlier versions of the site's files.
 By MMSI: first and last date on AIS here, flag, and each `name`, `imo`, `ship_type`, `length_m` and `watch` it has had, as
 `[value, first date, last date]`. A ship that changes flag gets a new MMSI; its IMO number links the two.
 
+## `2026-before-archive.json.gz`: 2026 before the archive began
+
+Fetched once, on 2026-12-29, from Kystdatahuset for the ships on the watch lists that day; not every ship is in it. By MMSI:
+`[time (UTC), lat, lon]`, about one position an hour, 1 January to 15 December. From land stations only, so nothing far from the
+Norwegian coast, and no data for November.
+
 ## Sources
 
 AIS: BarentsWatch / Norwegian Coastal Administration, NLOD; positions are thinned to one an hour and rounded to four decimals.

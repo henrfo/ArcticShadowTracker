@@ -14,6 +14,7 @@
          -webkit-font-smoothing:antialiased; }
   header { display:flex; justify-content:space-between; align-items:center; padding:22px 36px; border-bottom:1px solid var(--line); }
   header a { color:var(--fg); text-decoration:none; font-weight:650; font-size:18px; display:flex; align-items:center; gap:10px; }
+  header nav { display:flex; gap:22px; }
   header nav a { font-weight:400; font-size:14px; color:var(--muted); } header nav a:hover { color:var(--fg); }
   main { max-width:780px; margin:0 auto; padding:36px 28px 80px; }
   h1 { font-size:26px; font-weight:650; letter-spacing:-.01em; margin:0 0 6px; }
@@ -34,7 +35,7 @@
 <body>
 <header>
   <a href="./">Arctic Shadow Tracker</a>
-  <nav><a href="./">Map</a></nav>
+  <nav><a href="./">Map</a><a href="ship/">Ships</a></nav>
 </header>
 <main>
 <h1>Method</h1>
@@ -62,6 +63,10 @@ Watch</a>, which looks for ships in the same images and has AIS from more satell
 the first 17, they had also seen all 17, and had AIS for 4.</p>
 <p><b>Replay</b>: up to 30 days, from 16 December 2026 when the archive of AIS begins. Older than 7 days it shows one position
 an hour, and no Norwegian military or police ships. Ships whose AIS positions are impossible are left out.</p>
+
+<p><b><a href="ship/">Ship pages</a></b>: one per sanctioned, shadow-fleet, Russian and Chinese ship, built by the code: where
+its AIS said it was, when it was not heard, every radar check, and news articles that name it. Articles are found by the ship's
+name or IMO number in the outlets' own feeds; only outlet, date and link are kept.</p>
 
 <h2>Which ships</h2>
 <p>Ships on sanctions and shadow-fleet lists (matched by IMO number), Russian and Chinese ships, and Norwegian military and
@@ -102,6 +107,7 @@ ships on AIS are shown as faint dots.</p>
   <tr><td>Global Fishing Watch</td><td>Earlier names, flags and owners of finding ships</td><td>Non-commercial</td></tr>
   <tr><td>Open-Meteo</td><td>Waves and wind</td><td>CC BY 4.0</td></tr>
   <tr><td>gpsjam.org</td><td>GPS interference reported by aircraft</td><td>Credit gpsjam.org</td></tr>
+  <tr><td>NRK, The Barents Observer, High North News, gCaptain</td><td>Links to articles that name a ship</td><td>Links only</td></tr>
   <tr><td>Map layers</td><td>Cables (© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>, ODbL), pipelines (EMODnet), zones (Kartverket), airports (OurAirports)</td><td>As published</td></tr>
 </table>
 
@@ -120,6 +126,8 @@ ships are not in it.</p>
 <p>Every entry names the version of the rules that opened it, and links to the code as it was then.</p>
 <table>
   <tr><th>Version</th><th>From</th><th>What changed</th></tr>
+  <tr><td>4</td><td>2026-12-29</td><td>Radar: a slow ship is checked also when its nearest AIS position is up to 20 minutes from the
+    image, if it cannot have moved more than about 0.4 nm since. Before, 5 minutes was the limit.</td></tr>
   <tr><td>3</td><td>2026-12-29</td><td>Cables: a ship is measured against the cable's route as mapped in OpenStreetMap. Before, the
     lines were TeleGeography's, which are <a href="https://www2.telegeography.com/submarine-cable-faqs-frequently-asked-questions">stylised</a>:
     the Svalbard cable was drawn 33 to 112 km from its place in the open sea. Cables without a mapped route are no longer shown or used.

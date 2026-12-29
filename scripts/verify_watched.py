@@ -60,7 +60,8 @@ BOX_DEG = 0.1             # half-size of the downloaded box
 AIS_MAX_MIN = 20          # need an AIS fix this close to the image time, before and after ...
 STILL_MAX_MIN = 60        # ... or this close, when the ship moved less than STILL_KM between the two fixes
 STILL_KM = 1.0
-NEAR_MIN, NEAR_KN = 5, 5  # ... or one fix this close in time from a ship going this slowly or slower
+NEAR_MIN, NEAR_KN = 5, 5  # ... or one fix this close in time from a ship going this slowly or slower; a ship going slower
+                          # still may have its fix longer ago, up to AIS_MAX_MIN, as it cannot have moved further
 JUMP_KN, JUMP_KM = 30, 10 # two fixes in a row further apart than JUMP_KM that would take more than JUMP_KN
 FOLLOW_DAYS = 10          # a position case gets new images for this long after its latest one
 LOOKBACK_H = 48
@@ -105,8 +106,9 @@ def ais_position(token: str, mmsi: str, t: datetime, pts: list = None):
     before = [p for p in pts if t - w <= parse(p['msgtime']) <= t]
     after = [p for p in pts if t <= parse(p['msgtime']) <= t + w]
     near = min(before[-1:] + after[:1], key=lambda p: abs((parse(p['msgtime']) - t).total_seconds()), default=None)
-    slow_and_close = (near is not None and abs((parse(near['msgtime']) - t).total_seconds()) <= NEAR_MIN * 60
-                      and (near.get('speedOverGround') or 0) <= NEAR_KN)
+    minutes = abs((parse(near['msgtime']) - t).total_seconds()) / 60 if near else None
+    slow_and_close = (near is not None and minutes <= AIS_MAX_MIN and (near.get('speedOverGround') or 0) <= NEAR_KN
+                      and minutes * max(near.get('speedOverGround') or 0, 1) <= NEAR_MIN * NEAR_KN)
     if not before or not after:
         return (near['latitude'], near['longitude']) if slow_and_close else None
     a, b = before[-1], after[0]

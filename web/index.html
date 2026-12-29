@@ -114,8 +114,8 @@
   #rclock .t { font-size:30px; font-weight:500; line-height:1.1; } #rclock .t small { font-size:14px; font-weight:400; color:var(--muted); margin-left:5px; }
   #rclock .d { font-size:14px; color:var(--muted); margin-top:1px; }
   .echo-mark { width:9px; height:9px; box-sizing:border-box; border:1.5px solid var(--alert); transform:rotate(45deg); opacity:.85; }
-  #map.replaying .leaflet-marker-icon.ship, #map.replaying .fring, #map.replaying .stag, #map.replaying .echo { display:none; } #map.replaying .trk { display:none; }   /* replay: each ship draws its track as it goes (.rtrail) */
-  #map.notracks .rtrail { display:none; }
+  #map.replaying .leaflet-marker-icon.ship, #map.replaying .fring, #map.replaying .stag, #map.replaying .echo { display:none; } #map.replaying .trk { display:none; }   /* replay: each ship draws its track as it goes */
+  #map.notracks .leaflet-trails-pane { display:none; }
   #map.replaying .leaflet-control-layers { display:none; }    /* the radar picture takes that corner */
   .rdot { filter:drop-shadow(0 0 2px #000); }
   #rinset { position:absolute; top:66px; right:12px; z-index:1000; width:230px; display:none; flex-direction:column; gap:8px; }
@@ -204,7 +204,7 @@
     <div class="sub" id="updated"></div>
   </div>
   <p class="sub" id="tagline">Satellite images checked against where ships say they are in the High North and Arctic waters.</p>
-  <nav><a href="methodology.html">Method</a><a id="about-link">About</a></nav>
+  <nav><a href="ship/">Ships</a><a href="methodology.html">Method</a><a id="about-link">About</a></nav>
 </header>
 <main id="main">
   <div id="list"></div>
@@ -449,6 +449,12 @@ function idLine(hash, bits, extra) {
   d.appendChild(a);
   if (extra) { d.append(' · '); d.appendChild(extra); }
   return d;
+}
+let PAGES = new Set();           // ships with a page of their own (scripts/ships.py)
+function shipPage(mmsi) {
+  if (!PAGES.has(String(mmsi))) return null;
+  const a = el('a', null, 'Ship page'); a.href = `ship/${mmsi}.html`; a.onclick = e => e.stopPropagation();
+  return a;
 }
 const dur = m => m < 90 ? `${Math.round(m)} min` : `${(m / 60).toFixed(m < 600 ? 1 : 0)} h`;
 const infraWord = c => c.line_kinds?.includes('pipeline') && !c.line_kinds?.includes('subsea cable') ? 'pipeline' : 'cable';
@@ -756,7 +762,10 @@ function shipRow(s, marker, v) {
   let record = null;
   if (s.sanction_url) { record = el('a', null, 'Sanctions record'); record.href = s.sanction_url; record.target = '_blank';
                         record.onclick = e => e.stopPropagation(); }
-  const ids = idLine('#ship=' + s.mmsi, [`MMSI ${s.mmsi}`, s.imo && `IMO ${s.imo}`], record);
+  const page = shipPage(s.mmsi), links = el('span');
+  if (page) links.append(page, record ? ' · ' : '');
+  if (record) links.append(record);
+  const ids = idLine('#ship=' + s.mmsi, [`MMSI ${s.mmsi}`, s.imo && `IMO ${s.imo}`], links.childNodes.length ? links : null);
   ids.classList.remove('ids'); more.appendChild(ids);
   r.appendChild(more);
   r.dataset.mmsi = s.mmsi;
@@ -911,6 +920,8 @@ function search() {             // filter the list by name (also former names), 
     const row = el('div', 'row'), head = el('div', 'head'), dot = el('span', 'dot');
     paintDot(dot, groupOf(r)); head.append(dot, el('span', 'name', r.name)); row.appendChild(head);
     row.appendChild(el('div', 'line', `${LABEL[r.watch]} · ${r.flag} flag · not in the area now, last heard ${utc(r.last)}`));
+    const page = shipPage(m);
+    if (page) { const l = el('div', 'line'); l.appendChild(page); row.appendChild(l); }
     away.appendChild(row);
   });
   if (!gone.length && !document.querySelector('#list .row[data-search]:not([hidden])'))
@@ -979,22 +990,30 @@ const replay = (() => {
   const [playBtn, slider, speed, closeBtn] = [bar.querySelector('[data-a=play]'), bar.querySelector('input'),
                                               bar.querySelector('select'), bar.querySelector('[data-a=close]')];
   const [clockT, clockD] = clock.children;
+  map.createPane('trails').style.zIndex = 395; map.getPane('trails').style.pointerEvents = 'none';
+  const trails = L.canvas({ pane: 'trails', padding: .3 });         // one canvas for all tracks: many short lines, redrawn every frame
   let ships = [], events = [], t0 = 0, t1 = 0, now = 0, playing = false, last = 0, holdUntil = 0, shown = '';
   const PAUSE_MS = 1800;                                      // playback stops this long on each radar image
   const GAP = 6 * 3600e3, HOLD = 9 * 3600e3;                 // no line across gaps over 6 h; radar images stay on screen 9 h
   const FADE = 24 * 3600e3, NAME_KM = 25;                 // an event fades out over 24 h; ships this close to a showing event are named
-  function trailTo(pts, t) {                                 // the track up to t, as segments; no line across silences over GAP
-    const segs = []; let cur = [];
-    for (let i = 0; i < pts.length && pts[i][0] <= t; i++) {
-      if (pts[i][0] < t - TRAIL) continue;                    // only the last days of it, or the map fills up
-      if (i && pts[i][0] - pts[i - 1][0] > GAP) { if (cur.length > 1) segs.push(cur); cur = []; }
-      cur.push([pts[i][1], pts[i][2]]);
+  const STEPS = 12, FULL = .7, DOT_FADE = 8 * 3600e3;       // the oldest part of a track fades in this many steps; a ship no longer heard fades out over 8 h
+  const FADING = TRAIL / 2, STEP = FADING / STEPS;
+  function trailTo(pts, t) {                                 // the track up to t, oldest part first, one set of lines per step; no line across silences over GAP
+    const out = Array.from({ length: STEPS + 1 }, () => []), ends = [], from = t - TRAIL;
+    for (let i = 1; i < pts.length && pts[i - 1][0] < t; i++) {
+      const a = pts[i - 1], b = pts[i], span = b[0] - a[0];
+      if (b[0] <= from || span > GAP || !span) continue;
+      const at = x => [a[1] + (x - a[0]) / span * (b[1] - a[1]), a[2] + (x - a[0]) / span * (b[2] - a[2])];
+      const stop = Math.min(b[0], t);
+      for (let x = Math.max(a[0], from); x < stop;) {
+        const j = Math.min(STEPS, Math.floor((x - from) / STEP + 1e-6)), y = j < STEPS ? Math.min(stop, from + (j + 1) * STEP) : stop;
+        if (ends[j] === x) out[j].at(-1).push(at(y)); else out[j].push([at(x), at(y)]);
+        ends[j] = y; x = y;
+      }
     }
-    const p = where(pts, t);
-    if (p && cur.length) cur.push(p);
-    if (cur.length > 1) segs.push(cur);
-    return segs;
+    return out;
   }
+  const heard = (pts, t) => { let p = null; for (const q of pts) { if (q[0] > t) break; p = q; } return p; };          // its last position before t
   function where(pts, t) {
     if (!pts.length || t < pts[0][0] || t > pts.at(-1)[0] + 1800e3) return null;
     let lo = 0, hi = pts.length - 1;
@@ -1022,7 +1041,8 @@ const replay = (() => {
       const label = tag([0, 0], named(s), css(g));
       const open = CASES.filter(c => isFinding(c) && [c.mmsi, c.beside?.mmsi].map(String).includes(String(s.mmsi)))   // tied to a finding:
         .map(c => [new Date(c.since).getTime(), isEnded(c) ? new Date(c.ended.time).getTime() : Infinity]);         // named while it is open
-      const trail = L.polyline([], { color: css(g), weight: 1.6, opacity: .7, interactive: false, className: 'rtrail' }).addTo(layer);
+      const trail = Array.from({ length: STEPS + 1 }, (_, j) => L.polyline([], { renderer: trails, color: css(g), weight: 1.6, lineCap: 'butt',
+        opacity: j < STEPS ? FULL * (j + .5) / STEPS : FULL, interactive: false }).addTo(layer));
       return { s, g, pts, dot, label, open, trail, on: false, named: 0 };
     });
     events = [];
@@ -1101,9 +1121,12 @@ const replay = (() => {
       if (e.kind !== 'link') fresh.push([L.latLng(e.lat, e.lon), k.fresh]);
     });
     ships.forEach(x => {
-      x.trail.setLatLngs(HIDDEN.has(x.g) ? [] : trailTo(x.pts, now));
-      const p = HIDDEN.has(x.g) ? null : where(x.pts, now);
-      if (p) { x.dot.setLatLng(p); if (!x.on) { x.dot.addTo(layer); x.on = true; } }
+      const parts = HIDDEN.has(x.g) ? null : trailTo(x.pts, now);
+      x.trail.forEach((l, j) => { const q = parts ? parts[j] : []; if (q.length || l.drawn) { l.setLatLngs(q); l.drawn = q.length > 0; } });
+      const p = HIDDEN.has(x.g) ? null : where(x.pts, now), gone = p || HIDDEN.has(x.g) ? null : heard(x.pts, now);
+      const seen = p ? 1 : gone ? Math.max(0, 1 - (now - gone[0]) / DOT_FADE) : 0;
+      if (seen) { x.dot.setLatLng(p || [gone[1], gone[2]]); if (!x.on) { x.dot.addTo(layer); x.on = true; }
+                  if (x.seen !== seen) { x.dot.setStyle({ opacity: seen, fillOpacity: seen }); x.seen = seen; } }
       else if (x.on) { layer.removeLayer(x.dot); x.on = false; }
       // its name: while a finding it is tied to is open, otherwise while it is within NAME_KM of a fresh event
       x.tied = x.open.some(([a, b]) => a <= now && now <= b);
@@ -1275,9 +1298,10 @@ function drawLayers(d) {
 
 const getJSON = url => fetch(url, { cache: 'no-store' }).then(r => r.ok ? r.json() : null).catch(() => null);
 Promise.all([getJSON('watch.json'), getJSON('cases.json'), getJSON('layers.json'), getJSON('verified.json'), getJSON('seen.json'),
-             getJSON('status.json'), getJSON('others.json'), getJSON('jamming.json'), getJSON('echoes.json'), getJSON('replay.json')])
-.then(([watch, cases, layers, verified, seen, status, others, jamming, echoes, past]) => {
-  PAST = past;
+             getJSON('status.json'), getJSON('others.json'), getJSON('jamming.json'), getJSON('echoes.json'), getJSON('replay.json'),
+             getJSON('ship/pages.json')])
+.then(([watch, cases, layers, verified, seen, status, others, jamming, echoes, past, pages]) => {
+  PAST = past; PAGES = new Set(pages?.ships);
   drawLayers(layers);
   drawOthers(others);
   drawJamming(jamming);
