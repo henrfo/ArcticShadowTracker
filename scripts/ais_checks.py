@@ -193,7 +193,7 @@ def last_true(c: dict) -> tuple:
     if c.get('kind') == 'position_unconfirmed' and j.get('from'):
         return j['from'], 'was last on its own track, before its AIS position jumped'
     if c.get('kind') not in ('position_unconfirmed', 'no_ais', 'identity') and c.get('mmsi'):
-        return {**c['last'], 'time': c['since']}, 'went quiet on AIS'
+        return {**c['last'], 'time': c['since']}, 'was last heard on AIS'
     return None, None
 
 

@@ -20,12 +20,14 @@ import kola  # noqa: E402
 from pages import IMAGES, nm  # noqa: E402
 from kola_inside import AREAS as WATERS, OUT as INSIDE, stretches  # noqa: E402
 from scan import COAST_AREAS, FAR_AREAS, left_over  # noqa: E402
-from ships import SORT, shell, stamp, table, when  # noqa: E402
+from ships import LISTED, SORT, lists_link, shell, stamp, table, when  # noqa: E402
+from src.watchlist import lists  # noqa: E402
 
 DATA = kola.DATA
 MAP_DAYS = 30                          # the marks, the pictures and the days; the list and the sums have everything
 AREAS = ('varanger', 'north_cape', *FAR_AREAS)        # the sea scan's areas along the way in and out
 MIN_M = 60                             # ships not on AIS: this long at 10 m, or more
+WEST_NM = '25 to 30'                     # kola.INSIDE degrees of longitude, from 73.7 to 70.4N
 NAMES = {'coast': 'off the Kola coast', 'fjord': 'Kola fjord', 'white_sea': 'White Sea', 'pechora': 'Pechora Sea', 'east': 'east of 60°E'}
 E_ = html.escape
 
@@ -60,6 +62,16 @@ def seen_inside(since: str) -> list:
             for o in p['detections'] for c in [o.get('check10') or {}] if left_over(o) and c.get('holds') and (c.get('length_m') or 0) >= MIN_M]
 
 
+def imo(v: dict):
+    """Its IMO number: from the list, or the one it sent before (src/archive.py)."""
+    return v['imo'] or kola.archive.known_imo(kola.REGISTER, v['mmsi'], v['name'])
+
+
+def record(v: dict) -> dict:
+    """The ship's row in the sanctions and shadow-fleet lists, {} when it is on none."""
+    return LISTED.get(str(imo(v)), {})
+
+
 def port(c: dict) -> str:
     n = c['port'] or ''
     return n.title() if n and not n.startswith('RUS-') else f"a quay at {c['lat']:.2f}°N {c['lon']:.2f}°E"
@@ -74,6 +86,10 @@ def inside(v: dict, ins: dict) -> tuple:
 
 def size(length, about: bool = False) -> str:
     return f" ({'~' if about else ''}{length} m)" if length else ''
+
+
+def signed(n: int) -> str:
+    return f'+{n}' if n > 0 else f'−{-n}' if n < 0 else '0'
 
 
 def day(t: str) -> str:
@@ -108,7 +124,7 @@ BARS = '''.bars text{fill:#8a8e93;font-size:9.5px;text-anchor:middle} .bars .w,.
 .bars .in{fill:#eceef0} .bars .out{fill:#7d8288} .bars .hit{fill:transparent} .bars g:hover .hit{fill:#ffffff10}'''
 STYLE = f'''<style>main{{max-width:1300px}} .note{{max-width:900px}} .c{{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:20px 16px}}
 .c figcaption b{{color:var(--fg);display:block}} td{{white-space:nowrap}} .sum{{display:flex;gap:14px 44px;flex-wrap:wrap;margin:22px 0 6px}} .sum div{{color:var(--muted);font-size:13.5px;max-width:250px}}
-.sum b{{display:block;color:var(--fg);font-size:40px;line-height:1.15;font-weight:600;font-variant-numeric:tabular-nums}} .where{{display:grid;grid-template-columns:auto auto 1fr;gap:7px 16px;max-width:900px}} .where b{{text-align:right;font-variant-numeric:tabular-nums}} .where div{{color:var(--muted)}} .wr{{display:inline-block;white-space:normal;min-width:112px;max-width:138px}} svg.bars{{border:0;max-width:640px;margin:18px 0 4px}} {BARS}
+.sum b{{display:block;color:var(--fg);font-size:40px;line-height:1.15;font-weight:600;font-variant-numeric:tabular-nums}} .where{{display:grid;grid-template-columns:auto auto 1fr;gap:7px 16px;max-width:900px}} .where b{{text-align:right;font-variant-numeric:tabular-nums}} .where div{{color:var(--muted)}} .wr{{display:inline-block;white-space:normal;min-width:96px;max-width:124px}} main td,main th{{padding-left:0;padding-right:10px;font-size:13px}} main th button{{padding-left:0;padding-right:0}} svg.bars{{border:0;max-width:640px;margin:18px 0 4px}} {BARS}
 @media(max-width:700px){{.where{{grid-template-columns:auto 1fr}} .where div{{grid-column:2}} .c{{grid-template-columns:repeat(2,1fr)}} .sum{{gap:14px 28px}}}}</style>'''
 
 
@@ -126,7 +142,12 @@ def found(v: dict) -> str:
 
 
 def other(k: dict) -> str:
-    return f"Not heard for {k['hours']:.0f} h on the way past" if k['mark'] == 'silent' else f"Its AIS position moved {nm(k['km'])} in {k['minutes']} min"
+    return f"Its AIS position moved {nm(k['km'])} in {k['minutes']} min"
+
+
+def crossed(e: dict | None) -> str:
+    """The time of a crossing; 'by' when it lies between two positions more than SILENT_H hours apart."""
+    return ('by ' if e.get('silent_h') else '') + stamp(when(e['t'])) if e else ''
 
 
 def main() -> int:
@@ -162,19 +183,20 @@ def main() -> int:
     for v in acc['not_out']:
         s = last[id(v)][0]
         where.setdefault(s[0] if s else None, []).append({'name': v['name'] or f"MMSI {v['mmsi']}", 'mmsi': v['mmsi'], 'length_m': v['length_m'], 't': s and s[2] + ':00Z'})
-    there_now = [{'area': a, 'label': NAMES.get(a, 'not heard inside yet'), 'ships': where[a]} for a in (*WATERS, None) if a in where]
+    there_now = [{'area': a, 'label': NAMES.get(a, 'went in after that'), 'ships': where[a]} for a in (*WATERS, None) if a in where]
     calls = [{**{k: c[k] for k in ('lat', 'lon', 'from', 'to')}, 'port': port(c), 'mmsi': v['mmsi'], 'name': v['name'], 'length_m': v['length_m']} for v in lines for c in last[id(v)][1]]
     b = [STYLE, '<h1>Kola, in and out</h1>',
-         f'<p>Cargo ships and tankers past {kola.GATE}°E, off the Kola coast, since {kola.START:%-d %B %Y}. <a href="../#kola">On the map</a></p>',
-         f"<div class=\"sum\"><div><b>{acc['in']}</b>in</div><div><b>{acc['out']}</b>out, {acc['before']} of them there before the count began</div>"
-         f"<div><b>{len(acc['not_out'])}</b>went in, not out again</div><div><b>{there} of {len(answers)}</b>times satellite radar found the ship where its AIS said it was</div></div>",
-         chart, f"<p class=\"note\">{acc['turned']} times a ship was out again within {kola.TURN_H} hours. Those are in the list, but not in the numbers above. {tested}"
+         f'<p>Cargo ships and tankers in and out past a line that follows the Norwegian-Russian border at sea, {WEST_NM} nm west of it, since {kola.START:%-d %B %Y}. <a href="../#kola">On the map</a></p>',
+         f"<div class=\"sum\"><div><b>{acc['in']}</b>in</div>"
+         f"<div><b>{acc['out']}</b>out: {acc['out'] - acc['before']} that came in, {acc['before']} that were there before {day(kola.iso(kola.START))}</div>"
+         f"<div><b>{len(acc['not_out'])}</b>inside now, of those that went in</div><div><b>{there} of {len(answers)}</b>times satellite radar found the ship where its AIS said it was</div></div>",
+         chart, f"<p class=\"note\">Balance since {day(kola.iso(kola.START))}: {signed(acc['in'] - acc['out'])}, in minus out. {acc['turned']} times a ship was out again within {kola.TURN_H} hours. Those are in the list, but not in the numbers above. {tested}"
          + (f" {waiting} ship{'s' if waiting > 1 else ''} on radar but not on AIS wait{'' if waiting > 1 else 's'} for Global Fishing Watch's answer and {'are' if waiting > 1 else 'is'} not shown." if waiting else '') + '</p>']
     if ins:
-        b.append(f"<h2>Where the {len(acc['not_out'])} were last heard</h2><div class=\"where\">" + ''.join(
+        b.append(f"<h2>Where the {len(acc['not_out'])} inside were last heard</h2><div class=\"where\">" + ''.join(
             f"<b>{len(w['ships'])}</b><span>{w['label'][0].upper() + w['label'][1:]}</span><div>" + ', '.join(
                 E_(s['name']) + (f" {day(s['t'])}" if s['t'] else '') for s in w['ships']) + '</div>' for w in there_now)
-            + f"</div><p class=\"note\">AIS from Global Fishing Watch, which has land stations and satellites, up to {stamp(when(ins['to'] + ':00Z'))} UTC. Off this coast ships are often not heard for a day or more.</p>")
+            + f"</div><p class=\"note\">AIS from Global Fishing Watch, which has land stations and satellites, up to {stamp(when(ins['to'] + ':00Z'))} UTC.</p>")
     if misses:
         b.append('<h2>On AIS here, no ship on satellite radar</h2><div class="c">' + ''.join(
             figure(m['image'], m['name'] + size(m['length_m']), m['t'], f"{m['flag']} flag. No ship within {nm(kola.V.MATCH_KM)} of its AIS position. In the same image radar found {m['found']} of "
@@ -183,36 +205,39 @@ def main() -> int:
         b.append('<h2>Ship on satellite radar, not on AIS</h2><div class="c">' + ''.join(
             figure(s['image'], f"Unknown ship (~{s['length_m']} m)", s['t'], 'Global Fishing Watch has no AIS for it either.', False) for s in strangers)
             + '</div><p class="note">Centred on the ship, 4 km from top to bottom. Radar does not show whose ship it is, and warships need not carry AIS.</p>')
-    b.append('<h2>Every passage</h2><input id="q" placeholder="Ship, flag, IMO, MMSI or destination" aria-label="Search the passages">')
+    ships = {v['mmsi']: v for v in lines}.values()
+    b.append(f'<h2>Every passage</h2><p>{len(lines)} passages of {len(ships)} ships. {sum(bool(record(v)) for v in ships)} of the ships are on a sanctions list or Ukraine\'s War &amp; Sanctions list.</p>')
+    b.append('<input id="q" placeholder="Ship, flag, IMO, MMSI or destination" aria-label="Search the passages">')
     rows = []
     for v in sorted(lines, key=kola.began, reverse=True):
         name = E_(v['name'] or f"MMSI {v['mmsi']}")
-        rows.append([(f'<a href="../ship/{v["mmsi"]}.html">{name}</a>' if v['mmsi'] in pages else name) + f'<span hidden> {v["mmsi"]}</span>', E_(v['flag']), v['imo'] or '',
-                     v['length_m'] or '', stamp(when(v['in']['t'])) if v['in'] else '', stamp(when(v['out']['t'])) if v['out'] else '', found(v),
+        rows.append([(f'<a href="../ship/{v["mmsi"]}.html">{name}</a>' if v['mmsi'] in pages else name) + f'<span hidden> {v["mmsi"]}</span>', E_(v['flag']), imo(v) or '', f'<span class="wr">{lists_link(record(v))}</span>',
+                     v['length_m'] or '', crossed(v['in']), crossed(v['out']), found(v),
                      '<span class="wr">' + '. '.join(([f"{NAMES[last[id(v)][0][0]]}, {day(last[id(v)][0][2] + ':00Z')}"] if last[id(v)][0] else []) + [f"{E_(port(c))} {day(c['from'] + 'Z')}" for c in last[id(v)][1]]) + '</span>',
-                     '<span class="wr">' + E_(v.get('destination') or '') + '</span>', v.get('draught') or '', E_('. '.join(other(k) for k in kola.marks(v) if k['mark'] != 'miss'))])
-    head = ['Ship', 'Flag', 'IMO', 'Length m', 'In', 'Out', 'Found by radar', 'Last heard inside', 'Destination', 'Draught m', 'Noted']
+                     '<span class="wr">' + E_(v.get('destination') or '') + '</span>',
+                     ''.join(f'<span class="wr">{E_(other(k))}</span>' for k in kola.marks(v) if k['mark'] != 'miss')])
+    head = ['Ship', 'Flag', 'IMO', 'Lists', 'Metres', 'In', 'Out', 'By radar', 'Last heard inside', 'Destination', 'Noted']
     if not any(r[-1] for r in rows):
         head, rows = head[:-1], [r[:-1] for r in rows]
     b.append(table(head, rows))
-    b.append(f'<p class="note">In: heard west of {kola.WEST}°E, then east of {kola.EAST}°E. Out: the other way. A ship already east of {kola.GATE}°E on {kola.START:%-d %B} has no time in. "3 of 4": radar found the ship at its AIS '
-             'position in 3 of the 4 images that could tell, from three days before it went in to three days after it came out. Ships under 100 m are not checked. Destination, draught and length are what the '
-             f'ship itself says on AIS. <a href="kola.csv">The list as a file</a>. Updated {stamp(when(state["updated"]))} UTC.</p>'
+    b.append(f'<p class="note">In: heard west of the line, then east of it. Out: the other way. The open Norwegian AIS stops at the border itself. "by": it crossed between two positions more than {kola.SILENT_H} hours apart, and this is the later one. A ship already east of the line on {kola.START:%-d %B} has no time in. By radar, "3 of 4": radar found the ship at its AIS '
+             'position in 3 of the 4 images that could tell, from three days before it went in to three days after it came out. Ships under 100 m are not checked. Destination and length are what the '
+             f'ship itself says on AIS. Lists are matched by IMO number, per <a href="https://www.opensanctions.org">OpenSanctions</a>, CC BY-NC 4.0; "Ukraine" is its War &amp; Sanctions list, which is published, not a sanction. <a href="kola.csv">The list as a file</a>. Updated {stamp(when(state["updated"]))} UTC.</p>'
              '<h2>Sources</h2><p class="note">AIS: Norwegian Coastal Administration (BarentsWatch, Kystdatahuset), NLOD. Radar: Sentinel-1, contains modified Copernicus Sentinel data from 2026 on. '
              'Second AIS source: <a href="https://globalfishingwatch.org">Global Fishing Watch</a>. Times in UTC. <a href="../methodology.html#kola">How the list is made</a>.</p>'
              f'<script>{SORT}if(location.hash){{q.value=decodeURIComponent(location.hash.slice(1));q.oninput()}}</script>')
     (out / 'index.html').write_text(shell('Kola, in and out', ''.join(b)), encoding='utf-8')
-    (out / 'marks.json').write_text(json.dumps({'updated': state['updated'], 'days': MAP_DAYS, 'since': kola.iso(kola.START), 'gate': kola.GATE, 'answers': len(answers), 'there': there,
-                                                **{k: acc[k] for k in ('in', 'out', 'before', 'turned', 'crossings')}, 'not_out': len(acc['not_out']), 'bars': chart,
+    (out / 'marks.json').write_text(json.dumps({'updated': state['updated'], 'days': MAP_DAYS, 'since': kola.iso(kola.START), 'line': [[y, round(kola.line(y), 3)] for y in (70.42, 70.773, 71.104, 71.599, 71.928, 72.419, 72.744, 73.069, 73.384, 73.686)], 'inside_nm': WEST_NM, 'answers': len(answers), 'there': there,
+                                                **{k: acc[k] for k in ('in', 'out', 'before', 'turned')}, 'crossings': [[t, way, lat, round(kola.line(lat), 3)] for t, way, lat in acc['crossings']], 'not_out': len(acc['not_out']), 'bars': chart,
                                                 'inside': {'to': ins['to'] + ':00Z', 'where': there_now, 'calls': calls} if ins else None,
                                                 'coast': [{**{k: x for k, x in m.items() if k != 't'}, 'time': m['t']} for m in coast],
                                                 'unknown': [{**{k: x for k, x in m.items() if k != 't'}, 'time': m['t']} for m in strangers],
                                                 'misses': [{**{k: x for k, x in m.items() if k not in ('t', 'mark')}, 'time': m['t']} for m in misses]}, ensure_ascii=False, separators=(',', ':')), encoding='utf-8')
     with open(out / 'kola.csv', 'w', newline='', encoding='utf-8') as f:
         w = csv.writer(f)
-        w.writerow(['name', 'imo', 'mmsi', 'flag', 'length_m', 'in_utc', 'out_utc', 'radar_there', 'radar_not_there', 'destination', 'draught_m'])
+        w.writerow(['name', 'imo', 'mmsi', 'flag', 'lists', 'length_m', 'in_utc', 'out_utc', 'radar_there', 'radar_not_there', 'destination', 'draught_m'])
         for v in lines:
-            w.writerow([v['name'], v['imo'], v['mmsi'], v['flag'], v['length_m'], v['in'] and v['in']['t'], v['out'] and v['out']['t'], sum(r['verdict'] == 'confirmed' for r in v['looks']),
+            w.writerow([v['name'], imo(v), v['mmsi'], v['flag'], lists(record(v).get('sources')), v['length_m'], v['in'] and v['in']['t'], v['out'] and v['out']['t'], sum(r['verdict'] == 'confirmed' for r in v['looks']),
                         sum(kola.V.counts(r) for r in v['looks']), v.get('destination'), v.get('draught')])
     print(f'Kola page: {len(lines)} passages, {len(misses)} misses, {len(strangers)} ships not on AIS ({waiting} waiting), {len(coast)} ships seen along the coast, {len(calls)} port calls')
     return 0

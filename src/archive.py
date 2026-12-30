@@ -63,6 +63,13 @@ def note_ship(reg: dict, ship: dict, day: str) -> None:
             r[k].append([v, day, day])
 
 
+def known_imo(reg: dict, mmsi, name=None):
+    """The IMO number this ship sent last, for a message that lacks it (many from satellites do); None if it has a new name since."""
+    r = reg.get(str(mmsi)) or {}
+    last = lambda k: max(r.get(k) or [[None, '', '']], key=lambda x: x[2])[0]
+    return last('imo') if not name or ' '.join(str(name).split()) == last('name') else None
+
+
 def note_ships(ships: list) -> None:
     """Called by the AIS job with every watched ship on AIS now."""
     reg = load(SHIPS, {})

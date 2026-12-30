@@ -1,4 +1,7 @@
-"""Cases: one per time a watched ship goes dark. Stored in data/cases.json (committed).
+"""Cases, stored in data/cases.json (committed): findings, identity errors, and AIS gaps that radar should look at.
+
+An AIS gap alone is not an entry: it gets no number and is not on the site until radar has seen the ship there without AIS (waiting()).
+Ships going slowly near cables and pipelines were entries until rules version 6 (set_aside_slow()).
 
 Lifecycle:  dark  ->  back   (ship transmits again; we know where and when)
                   ->  lost   (silent for LOST_AFTER_DAYS; never heard again in coverage)
@@ -14,7 +17,7 @@ from src import infra_watch, infrastructure
 
 CASES_PATH = Path(__file__).parent.parent / 'data' / 'cases.json'
 LOST_AFTER_DAYS = 7
-RULES_VERSION = 5         # raise by one whenever a rule or threshold that opens or ends an entry changes, and add the
+RULES_VERSION = 6         # raise by one whenever a rule or threshold that opens or ends an entry changes, and add the
                           # change to 'Rule versions' in web/methodology.html
 
 
@@ -32,6 +35,22 @@ def rules_now() -> dict:
     return {'version': RULES_VERSION, 'commit': commit}
 
 
+def waiting(c: dict) -> bool:
+    """An AIS gap that radar has not confirmed: a reason to look, kept out of the numbers, the log and the downloads."""
+    return (c.get('kind') or 'dark_coastal') in ('dark_coastal', 'dark_offshore') and not c.get('ref') and not any(
+        r.get('verdict') == 'found' and (r.get('echo') or {}).get('km_from_expected', 99) <= 5 for r in c.get('radar', []))
+
+
+def set_aside_slow(cases: list, now: datetime) -> int:
+    """Rules version 6: going slowly near a cable or pipeline, or crossing it often, is no longer an entry."""
+    old = [c for c in cases if c.get('kind') == 'over_infrastructure' and c['status'] == 'noted']
+    for c in old:
+        c['status'] = 'set_aside'
+        c['set_aside'] = {'by': 'rules', 'time': now.strftime('%Y-%m-%dT%H:%M:%SZ'), 'reason':
+                          'Going slowly near a cable or pipeline shows nothing by itself. Such entries are no longer made.'}
+    return len(old)
+
+
 def assign_refs(cases: list) -> None:
     """Case numbers AST-<year>-<NNN>, given once in the order cases are saved (by time within a batch)."""
     top = {}
@@ -41,7 +60,7 @@ def assign_refs(cases: list) -> None:
                 continue
             _, y, n = ref.split('-')
             top[y] = max(top.get(y, 0), int(n))
-    for c in sorted((c for c in cases if not c.get('ref')), key=lambda c: c['since']):
+    for c in sorted((c for c in cases if not c.get('ref') and not waiting(c)), key=lambda c: c['since']):
         y = c['since'][:4]
         top[y] = top.get(y, 0) + 1
         c['ref'] = f"AST-{y}-{top[y]:03d}"

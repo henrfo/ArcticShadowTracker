@@ -51,7 +51,7 @@ jobs:
           BARENTSWATCH_CLIENT_ID: ${{ secrets.BARENTSWATCH_CLIENT_ID }}
         run: python scripts/verify_watched.py
 
-      - name: Kola log (every cargo ship and tanker in and out past 31E, and whether radar saw it; every 6 h)
+      - name: Kola log (every cargo ship and tanker in and out past the border line, and whether radar saw it; every 6 h)
         continue-on-error: true
         env:
           SENTINEL_CLIENT_ID: ${{ secrets.SENTINEL_CLIENT_ID }}

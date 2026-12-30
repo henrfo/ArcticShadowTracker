@@ -174,7 +174,7 @@ def investigate_case(case: dict, now: datetime, cop_token: str, bw_token: str, b
 
 
 def check_infra(case: dict, now: datetime, cop_token: str, bw_token: str, budget: int) -> int:
-    """Was the ship really there, over the cable, when a satellite image was taken?"""
+    """Was the ship really there, over the cable, when a satellite image was taken? (scripts/backtest.py only)"""
     import verify_watched as V
     done = {r['time'] for r in case.get('satellite_checks', [])}
     t0, t1 = parse(case['since']), parse(case['end'])
@@ -206,9 +206,7 @@ def main() -> int:
     cases = case_store.load()
     todo = [c for c in cases if c['status'] in ('dark', 'back') and c.get('kind', 'dark_coastal') != 'position_unconfirmed'
             and now - parse(c['since']) < timedelta(days=LOOK_DAYS)]
-    infra = [c for c in cases if c.get('kind') == 'over_infrastructure' and now - parse(c['since']) < timedelta(days=LOOK_DAYS)]
-    todo_any = todo or infra
-    if not todo_any:
+    if not todo:
         log.info("No cases to investigate.")
         return 0
     cop_token, bw_token = copernicus.get_token(), barentswatch.get_token()
@@ -216,8 +214,6 @@ def main() -> int:
     for case in todo:
         log.info("%s (%s): silent since %s", case['name'], case['status'], case['since'])
         budget -= investigate_case(case, now, cop_token, bw_token, budget)
-    for case in infra:
-        budget -= check_infra(case, now, cop_token, bw_token, budget)
     case_store.save(cases)
     return 0
 

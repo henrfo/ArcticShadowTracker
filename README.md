@@ -21,10 +21,8 @@ sea state, and a check that radar was seeing ships in that image.
 The open findings are listed on the [map page](https://arcticshadowtracker.eu) and in
 [cases.csv](https://arcticshadowtracker.eu/cases.csv).
 
-Weaker signals stay in the log on the page and get no issue:
-- AIS gaps without a radar image;
-- slowdowns over subsea cables and pipelines;
-- invalid IMO numbers.
+The log on the page has identity errors, such as an invalid IMO number, and entries that were set aside. They get no issue.
+An AIS gap is a reason to look at the next radar image. It is published only when radar has seen a ship there without AIS.
 
 Radar does not show whose ship an echo is. Findings record what the data shows, not intent.
 
@@ -35,7 +33,7 @@ schedule runs them hours late.
 
 | Job | Every | Scripts | Does |
 |---|---|---|---|
-| AIS (`arctic_monitor.yml`) | 15 min | `scripts/suspicious_activity_detection/detect_anomalies.py` | Ships on AIS in Norwegian waters by category; AIS gaps inside reliable coverage; behaviour over subsea infrastructure; identity checks |
+| AIS (`arctic_monitor.yml`) | 15 min | `scripts/suspicious_activity_detection/detect_anomalies.py` | Ships on AIS in Norwegian waters by category; AIS gaps inside reliable coverage, for radar to look at; identity checks |
 | | | `scripts/export.py`, `scripts/pages.py` | Builds the site: downloads, one page per finding with its link-preview image, `feed.xml` |
 | Radar (`satellite_monitor.yml`) | 3 h | `scripts/verify_watched.py` | Every cargo ship and tanker of 100 m or more in Norwegian zones, compared with each new Sentinel-1 image of its AIS position. Each image without the ship also checks the nearest other ships in the same image (controls) and records the sea state |
 | | | `scripts/scan.py --job` | Sea scan of five areas (Bear Island ground, Varanger approaches, North Cape approaches, Andøya and Vesterålen offshore, the Svalbard cable corridor): every ship-sized object radar sees, minus ships on AIS and fixed objects |

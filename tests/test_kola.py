@@ -14,8 +14,8 @@ H = 60
 
 
 def sail(*legs):
-    """legs: (hour, lon). Positions at 72N."""
-    return [(h * H, 72.0, lon, 10, 90, 'terra') for h, lon in legs]
+    """legs: (hour, lon) where the line is at 31. Positions at 72N."""
+    return [(h * H, 72.0, lon - 31 + kola.line(72.0), 10, 90, 'terra') for h, lon in legs]
 
 
 def ways(m, fixes):
@@ -34,9 +34,9 @@ def test_out_first_then_in_are_two_lines():
     assert ways('1', sail((0, 33), (2, 29), (40, 29), (42, 33))) == [(None, '16T02'), ('17T18', None)]
 
 
-def test_long_silence_is_marked():
+def test_a_long_gap_is_kept_with_the_crossing_but_not_marked():
     v = kola.passages('1', sail((0, 29), (20, 33)))[0]
-    assert v['in']['silent_h'] == 20 and [m['mark'] for m in kola.marks({**v, 'looks': []})] == ['silent']
+    assert v['in']['silent_h'] == 20 and kola.marks({**v, 'looks': []}) == []
 
 
 def test_a_second_run_changes_nothing_and_an_out_completes_the_line():
@@ -97,3 +97,53 @@ def test_the_menu_has_the_same_order_on_every_page():
     menus = [re.findall(r'>([^<>]+)</a>', re.search(r'<nav>.*?</nav>', (ROOT / f).read_text(), re.S)[0])
              for f in ('web/index.html', 'web/methodology.html', 'scripts/ships.py', 'scripts/pages.py')]
     assert all(m[:4] == ['Map', 'Kola', 'Ships', 'Method'] for m in menus)
+
+
+def test_the_line_follows_the_border():
+    assert abs(kola.line(71.599) - (33.756 - kola.INSIDE)) < 1e-6 and kola.line(70.5) < kola.line(71.5) < kola.line(73)
+    assert kola.side(71.6, 33.7) == 'E' and kola.side(71.6, 30.5) == 'W' and kola.side(71.6, 32.3) is None
+
+
+def test_a_ship_to_the_varanger_fjord_is_not_on_its_way_in():
+    assert kola.side(70.37, 31.4) == 'W'                   # off Vardo, less than 1 degree from the border
+    assert kola.side(70.6, 32.1) == 'E'                    # further out, on the way to Murmansk
+
+
+def test_not_being_heard_is_never_a_mark_and_only_makes_the_time_less_exact():
+    e = {'t': '2026-12-17T07:00:00Z', 'heard_before': '2026-12-10T07:00:00Z', 'silent_h': 168.0}
+    assert kola.marks({'looks': [], 'in': e, 'out': None}) == []
+    assert kola_page.crossed(e) == 'by 2026-12-17 07:00' and kola_page.crossed({'t': e['t']}) == '2026-12-17 07:00' and kola_page.crossed(None) == ''
+
+
+def test_a_list_is_named_for_what_it_is():
+    from src.watchlist import listed, lists
+    assert listed('ua_war_sanctions') == "on Ukraine's War & Sanctions list" and lists('ua_war_sanctions') == 'Ukraine'
+    assert listed('eu_fsf;ua_war_sanctions;us_ofac_sdn') == "sanctioned by US, EU; on Ukraine's War & Sanctions list" and listed(None) == ''
+
+
+def test_a_message_without_the_imo_number_does_not_take_a_ship_off_the_list():
+    from src import archive
+    reg = {'273278070': {'name': [['OLD', '2026-01-01', '2026-02-01'], ['APEKS', '2026-03-01', '2026-12-29']], 'imo': [['9274616', '2026-03-01', '2026-12-20']]}}
+    assert archive.known_imo(reg, 273278070, 'APEKS') == archive.known_imo(reg, '273278070') == '9274616'
+    assert archive.known_imo(reg, '273278070', 'SOMETHING ELSE') is None and archive.known_imo(reg, '1', 'APEKS') is None
+
+
+def test_no_page_calls_a_ship_shadow_fleet_for_its_flag():
+    for f in ('web/index.html', 'scripts/ships.py', 'scripts/kola_page.py', 'scripts/notify.py', 'web/methodology.html'):
+        t = (ROOT / f).read_text().lower()
+        assert 'shadow-flag' not in t and 'used by the shadow fleet' not in t and 'shadow-fleet flag' not in t and 'may have kept' not in t, f
+
+
+def test_a_gap_or_a_slow_ship_alone_is_never_a_public_entry():
+    from datetime import datetime, timezone
+    from src import cases as C
+    now = datetime(2026, 12, 30, tzinfo=timezone.utc)
+    gap = {'id': 'g', 'kind': 'dark_coastal', 'status': 'dark', 'since': '2026-12-30T00:00:00Z', 'radar': []}
+    seen = {**gap, 'id': 's', 'radar': [{'verdict': 'found', 'echo': {'km_from_expected': 2}}]}
+    slow = {'id': 'i', 'kind': 'over_infrastructure', 'status': 'noted', 'ref': 'AST-2026-019', 'since': '2026-12-28T00:00:00Z', 'radar': []}
+    ended = {'id': 'j', 'kind': 'position_unconfirmed', 'status': 'ended', 'ref': 'AST-2026-005', 'since': '2026-11-29T00:00:00Z', 'radar': []}
+    rows = [gap, seen, slow, ended]
+    assert C.set_aside_slow(rows, now) == 1 and C.set_aside_slow(rows, now) == 0
+    assert slow['status'] == 'set_aside' and slow['ref'] == 'AST-2026-019' and ended['status'] == 'ended'
+    C.assign_refs(rows)
+    assert 'ref' not in gap and seen['ref'] == 'AST-2026-020' and [C.waiting(c) for c in rows] == [True, False, False, False]

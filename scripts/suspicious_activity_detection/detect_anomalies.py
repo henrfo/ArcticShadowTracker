@@ -29,7 +29,7 @@ import requests
 
 sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 from src.confirmed import confirmed  # noqa: E402
-from src import archive, barentswatch, cases as case_store, infra_watch, radio, zones
+from src import archive, barentswatch, cases as case_store, radio, zones
 from src.ais_ship_types import get_ship_type
 from src.mmsi_country_reference import MMSI_COUNTRY_MAP
 from src.watchlist import CHECKED, identity, load_shadow_fleet, shadow_fleet_meta, watch_label
@@ -400,15 +400,16 @@ def main() -> int:
     global SANCTIONED
     SANCTIONED = sanctioned
 
-    ships = []
+    ships, reg = [], archive.load(archive.SHIPS, {})
     for v in latest:
         mmsi = str(v['mmsi'])
-        watch = watch_label(mmsi, v.get('imoNumber'), v.get('shipType'), sanctioned)
+        imo = v.get('imoNumber') or archive.known_imo(reg, mmsi, v.get('name'))
+        watch = watch_label(mmsi, imo, v.get('shipType'), sanctioned)
         if watch:
-            listing = sanctioned.get(str(v.get('imoNumber'))) if watch == 'sanctioned' else None
+            listing = sanctioned.get(str(imo)) if watch == 'sanctioned' else None
             ships.append({
                 'mmsi': mmsi, 'name': v.get('name') or 'Unknown', 'watch': watch,
-                'country': MMSI_COUNTRY_MAP.get(mmsi[:3], 'Unknown'), 'imo': v.get('imoNumber'),
+                'country': MMSI_COUNTRY_MAP.get(mmsi[:3], 'Unknown'), 'imo': imo,
                 'ship_type': get_ship_type(v.get('shipType') or 0), 'ship_type_code': v.get('shipType'),
                 'length_m': v.get('shipLength'),
                 'destination': v.get('destination'),
@@ -473,12 +474,8 @@ def main() -> int:
 
     cases = case_store.load()
     changed = case_store.update_from_events(cases, ships, anomalies, now)
-    infra = [e for ship, track in checked for e in infra_watch.find_events(ship, track)]
-    changed += case_store.update_from_infra(cases, infra)
+    changed += case_store.set_aside_slow(cases, now)
     changed += case_store.update_from_identity(cases, [s for s in watched if s['watch'] in CHECKED], now)
-    for e in infra:
-        print(f"  over infrastructure: {e['name']} {e['start'][5:16]} {e['minutes']} min "
-              f"{e['speed_min']}-{e['speed_max']} kn over {', '.join(e['lines'])}")
     case_store.save(cases)
     print(f"Cases: {len(cases)} total, {changed} changes this run")
 

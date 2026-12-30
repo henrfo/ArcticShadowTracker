@@ -27,20 +27,13 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from src import cases as case_store
+from src.watchlist import listed
 from src.formats import nm, pos, utc
 
 REPO = os.getenv('GITHUB_REPOSITORY', 'henrfo/ArcticShadowTracker')
 PAGE = 'https://arcticshadowtracker.eu'
-LABELS = {'sanctioned': 'sanctioned / shadow fleet', 'russia': 'Russian', 'china': 'Chinese',
-          'shadow_flag_tanker': 'tanker under a shadow-fleet flag'}
+LABELS = {'sanctioned': 'listed', 'russia': 'Russian', 'china': 'Chinese', 'shadow_flag_tanker': 'tanker'}
 DRY = '--dry-run' in sys.argv
-SOURCES = {'us_': 'US', 'eu_': 'EU', 'gb_': 'UK', 'ua_': 'Ukraine', 'ch_': 'Switzerland', 'ca_': 'Canada',
-           'au_': 'Australia', 'nz_': 'New Zealand', 'jp_': 'Japan', 'fr_': 'France', 'be_': 'Belgium'}
-
-
-def sources(s: str) -> str:
-    names = {n for d in (s or '').split(';') for p, n in SOURCES.items() if d.startswith(p)}
-    return ', '.join(sorted(names)) or 'shadow-fleet list'
 
 
 when = utc
@@ -121,7 +114,7 @@ def opened_text(c: dict) -> tuple:
             '',
             f"- When: {when(c['since'])} to {when(c['end'])}",
             f"- Where: {place(c['last']['lat'], c['last']['lon'])}",
-            f"- IMO {c.get('imo') or '?'} · MMSI {c['mmsi']}" + (f" · sanctioned/listed by: {sources(c['sanction_sources'])}" if c.get('sanction_sources') else ''),
+            f"- IMO {c.get('imo') or '?'} · MMSI {c['mmsi']}" + (f" · {listed(c['sanction_sources'])}" if c.get('sanction_sources') else ''),
             '',
             "Ships cross cables and pipelines all the time; lying slow or slowing sharply near one is rare "
             "(about once a week among watched ships). This is a record of behaviour, not a finding of intent.",
@@ -178,7 +171,7 @@ def opened_text(c: dict) -> tuple:
         f"- Destination (as broadcast): {c.get('destination') or 'none'}",
         *([f"- Nearest infrastructure: {c['near']['kind']} **{c['near']['name']}**, {nm(c['near']['km'])} away"]
           if c.get('near') and c['near']['km'] <= 50 else []),
-        f"- IMO {c.get('imo') or '?'} · MMSI {c['mmsi']}" + (f" · sanctioned/listed by: {sources(c['sanction_sources'])}" if c.get('sanction_sources') else ''),
+        f"- IMO {c.get('imo') or '?'} · MMSI {c['mmsi']}" + (f" · {listed(c['sanction_sources'])}" if c.get('sanction_sources') else ''),
         '',
         "Satellite images (Sentinel-1 radar, works at night and through cloud) taken during the gap will be checked automatically and reported here.",
         f"Map: {link(c)}",
@@ -199,7 +192,7 @@ def radar_text(c: dict, r: dict) -> str:
         return (f"**Satellite image {t}: a ship is there without AIS.** A ~{e['length_m']} m object, "
                 f"{nm(e['km_from_expected'])} from where {c['name']} should be ({place(e['lat'], e['lon'])}). "
                 f"{others} other ship{'s were' if others != 1 else ' was'} transmitting in the image and {'are' if others != 1 else 'is'} excluded. "
-                f"Likely {c['name']} with its transponder off.")
+                f"Radar does not show whose ship it is.")
     if r['verdict'] == 'not_found':
         return (f"Satellite image {t}: nothing ship-sized without AIS within {nm(r['radius_km'])} of where "
                 f"{c['name']} should be ({place(r['expected']['lat'], r['expected']['lon'])}).")
@@ -216,8 +209,8 @@ def closed_text(c: dict) -> str:
                  - datetime.fromisoformat(c['since'].replace('Z', '+00:00'))).total_seconds() / 3600
         return (f"Back on AIS at {when(c['back']['time'])} after a **{hours:.1f} h** transmission gap, "
                 f"{nm(c['moved_km'])} from its last position ({place(c['back']['lat'], c['back']['lon'])}).")
-    return (f"Not heard again by Norwegian stations for {case_store.LOST_AFTER_DAYS} days. Closing: it may have "
-            f"kept AIS off or left the area; what happened after it left coverage isn't known.")
+    return (f"Not heard again by Norwegian stations for {case_store.LOST_AFTER_DAYS} days. Closing. "
+            f"What happened after that is not known.")
 
 
 CORRECTION_LABEL = 'not a finding'

@@ -94,6 +94,21 @@ def shadow_fleet_meta() -> dict:
         return {}
 
 
+SANCTIONS = {'us_': 'US', 'eu_': 'EU', 'gb_': 'UK', 'ch_': 'Switzerland', 'ca_': 'Canada', 'un_': 'UN'}
+
+
+def lists(sources) -> str:
+    """Which lists a ship is on, in short: 'US, EU, UK, Ukraine'. The Ukrainian one is the War & Sanctions list, which is published, not a sanction."""
+    have = [n for p, n in SANCTIONS.items() if any(s.startswith(p) for s in (sources or '').split(';'))]
+    return ', '.join(have + (['Ukraine'] if 'ua_war_sanctions' in (sources or '') else []))
+
+
+def listed(sources) -> str:
+    """The same as a sentence part: 'sanctioned by US, EU; on Ukraine's War & Sanctions list'."""
+    have = [n for p, n in SANCTIONS.items() if any(s.startswith(p) for s in (sources or '').split(';'))]
+    return '; '.join((['sanctioned by ' + ', '.join(have)] if have else []) + (["on Ukraine's War & Sanctions list"] if 'ua_war_sanctions' in (sources or '') else []))
+
+
 def watch_label(mmsi: str, imo, ship_type_code, sanctioned: dict):
     """Why we watch this ship, or None. Highest reason wins."""
     if imo and str(imo) in sanctioned:

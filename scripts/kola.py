@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-The Kola log: every cargo ship and tanker that sails in or out past 31E, and whether radar saw it where its AIS said it was.
+The Kola log: every cargo ship and tanker that sails in or out past a line along the Norwegian-Russian border, and whether radar saw it where its AIS said it was.
 
     python scripts/kola.py            # the radar job; does nothing when the last run is less than EVERY_H old
     python scripts/kola.py --now      # whatever the time
@@ -10,8 +10,8 @@ Which ships: AIS type cargo or tanker (70-89), 50 m or more, or of unknown lengt
 count from 100 m or when the length is unknown: the first version lost the 250 m tanker APEKS (type 99) without this. Norwegian
 military, police and coast guard ships are never in it; a ship with a Norwegian number and no useful type needs an IMO number.
 
-A passage. In: heard west of 30E, then east of 32E, between 69.5N and 74.5N. Out: the other way. The time is the last crossing of
-31E, so a ship drifting back and forth over 31E counts once. Only positions that count are used (src/confirmed.py).
+A passage. In: heard west of the line, then east of it (line(), side()), between 69.5N and 74.5N. Out: the other way. The time is the
+last crossing of the line, so a ship drifting back and forth over it counts once. Only positions that count are used (src/confirmed.py).
 
 Radar. Every Sentinel-1 image over the ship's own AIS position (13-37E), from 3 days before it goes in to 3 days after it comes out,
 with the position rule and the measurement of scripts/verify_watched.py. Three answers: there, not there, cannot tell. Ships known to
@@ -19,9 +19,8 @@ be under 100 m are not judged. A check the site already made is used as it is.
 
 Marks, the only thing the maps show of it (scripts/kola_page.py):
     miss     radar found no ship at its AIS position, and did find other ships in the same image (verify_watched.counts)
-    silent   more than SILENT_H hours without a position, and the crossing was in them
     jump     two positions in a row no ship could sail between (verify_watched.position_jump)
-No mark is given a reason. Ships on radar without AIS come from the sea scan (scripts/scan.py).
+No mark is given a reason, and not being heard is not a mark: it only makes the time of a crossing less exact ('silent_h'). Ships on radar without AIS come from the sea scan (scripts/scan.py).
 
 Kept: data/kola/<month>.json (one line per passage, in the month it began), data/kola/ships.json (names, lengths and what each ship
 said of draught and destination), data/kola/state.json. The feed keeps 14 days, so every run looks at those again and completes or
@@ -42,6 +41,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(1, str(Path(__file__).resolve().parent.parent))
 import verify_watched as V  # noqa: E402
 from src import archive, barentswatch, copernicus, gfw, kystdatahuset, radar  # noqa: E402
+from scan import inside_12nm  # noqa: E402
 from src.ais_ship_types import get_ship_type  # noqa: E402
 from src.confirmed import confirmed  # noqa: E402
 from src.mmsi_country_reference import MMSI_COUNTRY_MAP  # noqa: E402
@@ -52,7 +52,11 @@ STORE = DATA / 'kola'
 START = datetime(2026, 12, 16, tzinfo=timezone.utc)       # the first day of the list
 EVERY_H = 5.5
 FEED = timedelta(days=13, hours=20)                       # the feed keeps 14 days
-GATE, WEST, EAST, SOUTH, NORTH = 31, 30, 32, 69.5, 74.5
+# The line follows the Norwegian-Russian border at sea (lat, lon; from web/layers.json), INSIDE degrees of longitude west of it: the open AIS
+# stops at the border itself. Counted from WEST degrees west of the line to EAST degrees east of it. Until 30 December 2026 it was 31E.
+BORDER = [(70.144, 31.586), (70.275, 32.073), (70.773, 32.678), (71.104, 33.098), (71.599, 33.756), (71.928, 34.214), (72.419, 34.931),
+          (72.744, 35.431), (73.069, 35.95), (73.384, 36.476), (73.686, 37.0), (75.195, 37.0)]
+INSIDE, WEST, EAST, SOUTH, NORTH = 1.5, 1.0, 0.5, 69.5, 74.5
 NEAR = [[28, SOUTH], [37, SOUTH], [37, NORTH], [28, NORTH], [28, SOUTH]]      # ships heard here are looked at
 LOOK = (69, 74.5, 14, 37)                                 # radar checks inside this: south, north, west, east
 SILENT_H = 12
@@ -62,9 +66,11 @@ DONE = timedelta(days=4)                                  # a line is finished t
 LATE = timedelta(days=2)                                  # messages from satellites can reach the feed late
 JOBS = 8
 TEST = ('2026-12-30', '2027-01-06', 95)                   # the test week (end exclusive) and its pass mark, set on 30 December
+LATS = [70.4, 71, 71.5, 72, 72.5, 73, 73.5, 74, 74.5]
 TEST_FROM = datetime(2027, 1, 11, tzinfo=timezone.utc)    # Global Fishing Watch is about five days behind
 
 iso, parse = V.iso, V.parse
+REGISTER = archive.load(archive.SHIPS, {})
 
 
 def load(path: Path, empty):
@@ -127,7 +133,7 @@ def details(m: str, live: dict, track: list, said: list, before: dict) -> dict:
     name = ' '.join(name.split()) if name else None
     own = [r for r in said if (r['name'] or '').upper() == (name or '').upper()]
     earlier = lambda k: next((r[k] for r in reversed(own) if r[k]), None)
-    return {'name': name, 'imo': str(live.get('imoNumber') or before.get('imo') or earlier('imo') or '') or None,
+    return {'name': name, 'imo': str(live.get('imoNumber') or before.get('imo') or earlier('imo') or archive.known_imo(REGISTER, m, name) or '') or None,
             'type': live.get('shipType') or next((p['shipType'] for p in reversed(track) if p.get('shipType')), None) or before.get('type') or earlier('type') or 0,
             'length_m': live.get('shipLength') or before.get('length_m') or earlier('length_m')}
 
@@ -141,18 +147,33 @@ def note_said(ship: dict, live: dict) -> None:
 
 
 # ---------- passages ----------
+def line(lat: float) -> float:
+    """The longitude of the line at this latitude."""
+    i = min(max(bisect_right([p[0] for p in BORDER], lat), 1), len(BORDER) - 1)
+    (a, x), (b, y) = BORDER[i - 1], BORDER[i]
+    return x + (min(max(lat, BORDER[0][0]), b) - a) / (b - a) * (y - x) - INSIDE
+
+
+def side(lat: float, lon: float) -> str | None:
+    """W or E of the line, None close to it. Norwegian territorial waters are west: ships to the Varanger fjord pass close to the border."""
+    x = lon - line(lat)
+    if x < -WEST or (lat < 71 and lon > 29 and inside_12nm(lat, lon)):
+        return 'W'
+    return 'E' if x > EAST else None
+
+
 def passages(m: str, fixes: list) -> list:
     """fixes: positions that count, (minutes, lat, lon, ...). [{'mmsi', 'in': {'t', 'heard_before'[, 'silent_h']} | None, 'out': ...}]"""
-    out, side, last, cross, v = [], None, None, None, None
+    out, was, last, cross, v = [], None, None, None, None
     for a, b in zip([None] + fixes, fixes):
         if not SOUTH <= b[1] <= NORTH and b[2] > 28:
             continue
-        if a and (a[2] - GATE) * (b[2] - GATE) < 0:
-            cross = (b[0], a[0], a[1] + (GATE - a[2]) / (b[2] - a[2]) * (b[1] - a[1]))
-        s = 'W' if b[2] < WEST else 'E' if b[2] > EAST else None
+        if a and (x := a[2] - line(a[1])) * (y := b[2] - line(b[1])) < 0:
+            cross = (b[0], a[0], a[1] + x / (x - y) * (b[1] - a[1]))
+        s = side(b[1], b[2])
         if not s:
             continue
-        if side and s != side:
+        if was and s != was:
             after, before, lat = cross or (b[0], last[0], b[1])
             e = {'t': stamp(after), 'heard_before': stamp(before), 'lat': round(lat, 3)}
             if (after - before) / 60 > SILENT_H:
@@ -165,7 +186,7 @@ def passages(m: str, fixes: list) -> list:
             else:
                 v = {'mmsi': m, 'in': None, 'out': e}
                 out.append(v)
-        side, last = s, b
+        was, last, cross = s, b, None                     # an earlier drift over the line is not the next passage
     return out
 
 
@@ -382,7 +403,6 @@ def marks(v: dict) -> list:
     """What is marked about a passage: [{'mark', 't', 'lat', 'lon', ...}]."""
     out = [{'mark': 'miss', 't': r['time'], **r['ais'], 'image': r.get('image'), 'bbox': r.get('bbox'), 'scene': r.get('scene'),
             'found': r['controls']['found'], 'others': r['controls']['ships']} for r in v['looks'] if V.counts(r)]
-    out += [{'mark': 'silent', 't': e['t'], 'hours': e['silent_h']} for e in (v['in'], v['out']) if e and e.get('silent_h')]
     j = v.get('jump')
     return out + ([{'mark': 'jump', 't': j['time'], 'lat': j['lat'], 'lon': j['lon'], 'km': j['km'], 'minutes': j['minutes']}] if j else [])
 
@@ -399,11 +419,12 @@ def test() -> int:
         print('No GFW_TOKEN: no test.')
         return 0
     heard = {}
-    for side, w, e in (('W', 28.5, 30.0), ('E', 32.0, 33.5)):
-        for r in report([[w, 69.9], [e, 69.9], [e, 74.5], [w, 74.5], [w, 69.9]], *TEST[:2]):
+    strip = lambda w, e: [[line(y) + w, y] for y in LATS] + [[line(y) + e, y] for y in LATS[::-1]] + [[line(LATS[0]) + w, LATS[0]]]
+    for where, area in (('W', strip(-WEST - 1.5, -WEST)), ('E', strip(INSIDE, INSIDE + 1.5))):      # E: past the border, so not a ship to the Varanger fjord
+        for r in report(area, *TEST[:2]):
             m = str(r.get('mmsi') or r.get('ssvid'))
             x = heard.setdefault(m, {'name': r.get('shipName'), 'kinds': {r.get('vesselType'), r.get('geartype')}, 'at': []})
-            x['at'].append((parse(r['date'][:13].replace(' ', 'T') + ':00:00Z'), side))
+            x['at'].append((parse(r['date'][:13].replace(' ', 'T') + ':00:00Z'), where))
     ships, ours = load(STORE / 'ships.json', {}), {}
     for v in lines():
         for k in ('in', 'out'):

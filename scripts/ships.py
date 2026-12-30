@@ -25,15 +25,15 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.append(str(Path(__file__).resolve().parent.parent))
 from pages import IMAGES, utc  # noqa: E402
 from src.confirmed import confirmed  # noqa: E402
+from src.watchlist import listed, lists, load_shadow_fleet  # noqa: E402
 
 BASE = Path(__file__).resolve().parent.parent
 DATA = BASE / 'data'
 EARLIER = DATA / 'archive' / '2026-before-archive.json.gz'
 ARCHIVE_FROM = datetime(2026, 12, 16, tzinfo=timezone.utc)
+LISTED = load_shadow_fleet()     # {IMO number: its row in the sanctions and shadow-fleet lists}
 SILENT_H = 24                    # silences at least this long are listed and break the line on the map
 WIDTH = 1000
-WATCH = {'sanctioned': 'On a sanctions list', 'shadow_flag_tanker': 'Tanker under a flag often used by the shadow fleet',
-         'russia': 'Russian flag', 'china': 'Chinese flag'}
 RESULT = {'confirmed': '{km} km away', 'not_found': 'None', 'unclear': 'Cannot tell', 'no_coverage': 'Outside the image',
           'failed': 'Image not read'}
 E_ = html.escape
@@ -163,11 +163,21 @@ def last(s: dict, k: str):
     return s[k][-1][0] if s.get(k) else None
 
 
+def record_of(s: dict) -> dict:
+    """The ship's row in the lists (src/shadow_fleet.json) by any IMO number it has sent; {} when it is on none."""
+    return next((LISTED[str(x[0])] for x in reversed(s.get('imo') or []) if str(x[0]) in LISTED), {})
+
+
+def lists_link(r: dict, words=lists) -> str:
+    return f'<a href="{E_(r["url"])}" rel="noopener">{E_(words(r["sources"]))}</a>' if r else ''
+
+
 def page(m: str, s: dict, parts: list, checks: list, cases: list, news: list) -> str:
     name = last(s, 'name') or f'MMSI {m}'
-    facts = [last(s, 'ship_type'), f"{last(s, 'length_m')} m" if last(s, 'length_m') else None,
-             f"IMO {last(s, 'imo')}" if last(s, 'imo') else None, f"MMSI {m} ({s.get('flag')})", WATCH.get(last(s, 'watch'))]
-    b = [f"<h1>{E_(name)}</h1><p>{E_('. '.join(str(f) for f in facts if f))}.</p>"]
+    facts = [(last(s, 'ship_type') or '').replace('Not available', 'Type not given').replace(', no additional info', ''), f"{last(s, 'length_m')} m" if last(s, 'length_m') else None,
+             f"IMO {last(s, 'imo')}" if last(s, 'imo') else None, f"MMSI {m} ({s.get('flag')})"]
+    said = lists_link(record_of(s), listed)
+    b = [f"<h1>{E_(name)}</h1><p>{E_('. '.join(str(f) for f in facts if f))}.{' ' + said.replace('>s', '>S', 1).replace('>on', '>On', 1) + '.' if said else ''}</p>"]
     changed = [(k, s[k]) for k in ('name', 'imo') if len(s.get(k) or []) > 1]
     if changed:
         b.append(table(['Broadcast', 'From', 'To'], [[f"{'Name' if k == 'name' else 'IMO'} {E_(str(v[0]))}", v[1], v[2]] for k, vs in changed for v in vs]))
@@ -234,9 +244,9 @@ def main() -> int:
         rows.append((sum(c['verdict'] == 'not_found' for c in mine), last(s, 'name') or m, m, s, len(mine), len(named),
                      max([s['last']] + [c['time'][:10] for c in mine])))
     rows.sort(key=lambda r: (-r[0], r[1]))
-    body = ('<h1>Ships</h1><p>Sanctioned, shadow-fleet, Russian and Chinese ships on Norwegian AIS since 4 December 2026. A ship is listed when its positions <a href="../methodology.html#positions">fit together</a>.</p><input id="q" placeholder="Name, flag, IMO or MMSI" aria-label="Search">'
-            + table(['Ship', 'Flag', 'Last heard', 'Radar checks', 'No ship on radar', 'News'], [
-                [f'<a href="{m}.html">{E_(n)}</a><span hidden>{m} {last(s, "imo") or ""}</span>', E_(s.get('flag') or ''), seen, c or '', no or '', w or '']
+    body = ('<h1>Ships</h1><p>Ships on sanctions lists or Ukraine\'s War &amp; Sanctions list, Russian and Chinese ships, and tankers under some other flags, on Norwegian AIS since 4 December 2026. A ship is here when its positions <a href="../methodology.html#positions">fit together</a>.</p><input id="q" placeholder="Name, flag, IMO or MMSI" aria-label="Search">'
+            + table(['Ship', 'Flag', 'Lists', 'Last heard', 'Radar checks', 'No ship on radar', 'News'], [
+                [f'<a href="{m}.html">{E_(n)}</a><span hidden>{m} {last(s, "imo") or ""}</span>', E_(s.get('flag') or ''), lists_link(record_of(s)), seen, c or '', no or '', w or '']
                 for no, n, m, s, c, w, seen in rows])
             + f'<script>{SORT}</script>')
     (out / 'index.html').write_text(shell('Ships', body), encoding='utf-8')

@@ -53,8 +53,9 @@ through cloud. This site compares the two, and publishes where they disagree.</p
 </ul>
 <p>A finding ends when radar shows the ship at its AIS position again, or when there are no new images. Each finding has
 its own page with every image.</p>
-<p><b>Log</b>: weaker signals without a radar image: AIS gaps, slowdowns over subsea cables and pipelines, identity
-errors.</p>
+<p><b>Log</b>: identity errors, such as an IMO number that cannot exist, and entries that were set aside, with the reason. A ship that stops
+sending AIS where it should be heard is a reason to look at the next radar image, not an entry. If radar sees a ship there without AIS, it is
+published as a finding.</p>
 <p><b>Ships not on AIS</b>, on the map for 7 days: in six sea areas, every radar pass is compared with the ships on AIS
 at that minute. An echo outside 12 nm that no ship on AIS explains is looked at again at 10 m. It is shown when it is
 bright in both radar channels, as a hull is, and at most 400 m long. Radar does not show whose ship it is, and warships
@@ -65,29 +66,36 @@ is shown only after they have answered: they had AIS for 9 of the first 11 there
 <p><b>Replay</b>: up to 30 days, from 16 December 2026 when the archive of AIS begins. Older than 7 days it shows one position
 an hour, and no Norwegian military or police ships. Ships whose AIS positions are impossible are left out.</p>
 
-<p><b><a href="ship/">Ship pages</a></b>: one per sanctioned, shadow-fleet, Russian and Chinese ship, built by the code: where
+<p><b><a href="ship/">Ship pages</a></b>: one per ship that is on a list, Russian or Chinese, or a tanker under one of the flags below, built by the code: where
 its AIS said it was, when it was not heard, every radar check, and news articles that name it. Articles are found by the ship's
 name or IMO number in the outlets' own feeds; only outlet, date and link are kept.</p>
 
-<p id="kola"><b><a href="kola/">Kola, in and out</a></b>: every cargo ship and tanker that sails past 31&deg;E, between 69.5 and 74.5&deg;N. It
-counts when it is heard west of 30&deg;E and then east of 32&deg;E, or the other way, so drifting over the line does not count. Ships of 50 m
+<p id="kola"><b><a href="kola/">Kola, in and out</a></b>: every cargo ship and tanker that sails past a line along the Norwegian-Russian border at sea, up to
+74.5&deg;N. The line lies 1.5&deg; of longitude (25 to 30 nm) west of the border, because the open Norwegian AIS stops at the border itself. A
+ship counts when it is heard at least 1&deg; west of the line and then at least 0.5&deg; east of it, or the other way, so drifting over the line does not
+count. Norwegian territorial waters are west of it, so ships to the Varanger fjord do not count. North of 73&deg;N ships are heard less often,
+and some that pass there are missed. Until 30 December 2026 the line was 31&deg;E; the whole list was counted again. Ships of 50 m
 or more, or of unknown length; ships that state no type from 100 m. Each radar image over the ship's AIS position from three days
 before to three days after is checked in the same way as for a finding. On the map: ships radar did not find at their AIS position,
-in an image where it found at least two in three of the other ships checked; ships not heard for more than 12 hours on the way
-past; positions no ship could sail between; and ships on radar that are not on AIS, here or at Global Fishing Watch. One image
+in an image where it found at least two in three of the other ships checked; and ships on radar that are not on AIS, here or at Global
+Fishing Watch. In the list also: positions no ship could sail between. Not being heard is not marked. When a ship crossed the line between two
+positions more than 12 hours apart, the list says "by" and gives the later one. One image
 without the ship is enough for the map, but not for a finding. Not in the list: Norwegian military and police ships. From 11
 January 2027 the list is compared with Global Fishing Watch's for 30 December to 5 January; the aim, set before that week, is that at
 least 95% of their passages are in it. The result is published whatever it is.</p>
-<p>In and out are added up like an account: a ship that is out again within 24 hours only turned round at the line and is counted
-apart. <b>Inside</b>, east of 31&deg;E, Norwegian receivers hear little. Where the ships in the list were last heard there, and which
+<p>In and out are added up like an account, and the balance is in minus out since the count began. Each passage counts, so a ship that goes in
+twice counts twice: a ship that is out again within 24 hours only turned round at the line and is counted
+apart. <b>Inside</b>, past the border, there is no open Norwegian AIS. Where the ships in the list were last heard there, and which
 quays they called at, comes from Global Fishing Watch, about four days late: for the whole stretch of water, not the exact spot. The
 sea scan also covers the Russian coast from Murmansk to the White Sea. A mark there is a ship that satellite radar saw, more than 5 km
 from land, with the ships heard within about 9 km in the same hour. It is not called a ship without AIS, because ships that do use AIS
 are often not heard on this coast for a day or more.</p>
 
 <h2>Which ships</h2>
-<p>Ships on sanctions and shadow-fleet lists (matched by IMO number), Russian and Chinese ships, and Norwegian military and
-police ships for context. Cargo ships and tankers of 100 m or more are checked against radar whatever their flag. Other
+<p>Ships on the sanctions lists of the US, EU, UK, Switzerland, Canada and the UN, or on Ukraine's War &amp; Sanctions list, which is
+published but is not a sanction. They are matched by the IMO number the ship itself sends, and each page names the lists and links to the record.
+Russian and Chinese ships, and Norwegian military and police ships for context. Tankers under these flags are followed too, and are shown as
+tankers with their flag, nothing more: Benin, Cameroon, Comoros, Cook Islands, Djibouti, Eswatini, Gabon, Gambia, Guinea, Guyana, Ivory Coast, Malawi, Mongolia, Mozambique, Oman, Palau, Saint Kitts and Nevis, Sao Tome and Principe, Sierra Leone, Tanzania, Togo. Cargo ships and tankers of 100 m or more are checked against radar whatever their flag. Other
 ships on AIS are shown as faint dots.</p>
 
 <h2>How a finding is checked</h2>
@@ -148,6 +156,8 @@ ships are not in it.</p>
 <p>Every entry names the version of the rules that opened it, and links to the code as it was then.</p>
 <table>
   <tr><th>Version</th><th>From</th><th>What changed</th></tr>
+  <tr><td>6</td><td>2026-12-30</td><td>Going slowly near a cable or pipeline is no longer an entry, and an AIS gap is one only when radar has seen
+    a ship there without AIS. Neither shows anything by itself. Earlier entries for slow ships are set aside.</td></tr>
   <tr><td>5</td><td>2026-12-29</td><td>AIS: a ship heard only by satellite, whose positions do not <a href="#positions">fit together</a>, is left
     out of the map, the replay, the ship pages and the identity errors.</td></tr>
   <tr><td>4</td><td>2026-12-29</td><td>Radar: a slow ship is checked also when its nearest AIS position is up to 20 minutes from the
