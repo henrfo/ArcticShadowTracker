@@ -32,6 +32,7 @@ PARTS = {
     'Radar job': ('status.json', 'satellite_run', 10),                  # every 3 h
     'Radar images': ('status.json', 'satellite_newest_image', 72),      # several a day
     'Ship pages': ('ship/pages.json', 'built', 3),                      # every 15 min
+    'Kola log': ('kola/marks.json', 'updated', 14),                     # every 6 h
     'News links': ('ship/pages.json', 'news', 24),                      # every 3 h
 }
 

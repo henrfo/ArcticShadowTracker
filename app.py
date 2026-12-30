@@ -123,6 +123,14 @@ def ship(name='index.html'):         # one page per watched ship, their index, a
                     headers={'Cache-Control': 'no-store'})
 
 
+@app.route('/kola/')
+@app.route('/kola/<any("marks.json", "kola.csv"):name>')
+def kola(name='index.html'):         # every ship in and out past 31E, built by scripts/kola_page.py
+    upstream = requests.get(f'{PAGES}/kola/{name}', timeout=15)
+    return Response(upstream.content, status=upstream.status_code, headers={'Cache-Control': 'no-store'},
+                    mimetype={'html': 'text/html', 'json': 'application/json', 'csv': 'text/csv'}[name.rsplit('.', 1)[1]])
+
+
 @app.route('/layers.json')
 def layers():
     return send_file(PAGE.parent / 'layers.json', mimetype='application/json')

@@ -155,7 +155,7 @@ def table(head: list, rows: list) -> str:
 
 def shell(title: str, body: str) -> str:
     return f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>{E_(title)}</title><style>{STYLE}{EXTRA}</style></head><body><header><a href="../">Arctic Shadow Tracker</a><nav><a href="../">Map</a><a href="./">Ships</a><a href="../methodology.html">Method</a></nav></header>
+<title>{E_(title)}</title><style>{STYLE}{EXTRA}</style></head><body><header><a href="../">Arctic Shadow Tracker</a><nav><a href="../">Map</a><a href="../ship/">Ships</a><a href="../kola/">Kola</a><a href="../methodology.html">Method</a></nav></header>
 <main>{body}</main></body></html>'''
 
 

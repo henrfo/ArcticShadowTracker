@@ -20,7 +20,7 @@ As a job (the radar workflow runs it every 3 hours):
 
     python scripts/scan.py --job
 
-scans every new pass over AREAS (five since 2026-12-08) at 80 m and adds it to data/detections/<month>.json: each object with its
+scans every new pass over AREAS (six since 2026-12-30) at 80 m and adds it to data/detections/<month>.json: each object with its
 position, size, the AIS ship it matched if any, whether it is a fixed object (same spot in three passes) and
 whether an object without AIS was seen again in another pass within 24 h. Tested 2026-12-07: 80 m pixels find the
 same 62 known ships of 60 m or more as 40 m, for a quarter of the quota (about 30 units a day for both areas).
@@ -57,7 +57,10 @@ AREAS = {'bear_island': [14.5, 73.4, 18.5, 74.5],        # fishing ground; north
          'varanger': [26.0, 70.6, 31.8, 73.3],           # the approaches to the Varanger fjord and the Kola coast
          'north_cape': [20.5, 70.9, 26.0, 72.2],         # added 2026-12-08: the tanker route west from Murmansk
          'andoya': [11.5, 68.6, 17.0, 70.0],             # added 2026-12-08: Andøya and Vesterålen offshore, the Svalbard cable landing
-         'svalbard_cable': [13.5, 70.0, 18.5, 73.4]}     # added 2026-12-08: the Svalbard cable between Andøya and Bear Island
+         'svalbard_cable': [13.5, 70.0, 18.5, 73.4],     # added 2026-12-08: the Svalbard cable between Andøya and Bear Island
+         'kola_gate': [31.8, 70.0, 34.5, 73.3]}          # added 2026-12-30: east of 'varanger', the way in and out of the Kola coast
+FAR_AREAS = ('kola_gate',)    # Norwegian receivers hear too few ships here: of the first 11 objects 'not on AIS', Global Fishing Watch had
+                              # AIS for 9. Shown only once they have answered, and never followed beside another ship
 JOB_RES_M = 80
 JOB_LOOKBACK_H = 48
 JOB_MIN_COVER = 0.15          # most passes image part of an area; the area actually imaged is stored per pass
@@ -463,6 +466,15 @@ def confirm_all(cop: str, store: dict, used: list) -> int:
     return len(todo)
 
 
+def heard_near(o: dict, t: datetime) -> list:
+    """MMSIs Global Fishing Watch heard within an hour of t in a box about 9 km to each side of the object."""
+    from gfw_hours import report
+    w, s, e, n = o['lon'] - .24, o['lat'] - .08, o['lon'] + .24, o['lat'] + .08
+    hours = {f'{t + timedelta(hours=h):%Y-%m-%dT%H}' for h in (-1, 0, 1)}
+    rows = report([[w, s], [e, s], [e, n], [w, n], [w, s]], f'{t - timedelta(days=1):%Y-%m-%d}', f'{t + timedelta(days=2):%Y-%m-%d}')
+    return sorted({str(r.get('mmsi') or r.get('ssvid')) for r in rows if r['date'][:13].replace(' ', 'T') in hours})
+
+
 def second_opinion(store_dir: Path) -> int:
     """Global Fishing Watch looks for ships in the same radar images and has AIS from more satellites than we do. For each
     ship we saw without AIS, once their data is out: did they see it, and was it on AIS after all? Kept as o['gfw']
@@ -495,6 +507,16 @@ def second_opinion(store_dir: Path) -> int:
                     print(f"  {p['time'][:16]} {o['lat']}, {o['lon']}: Global Fishing Watch not read: {exc}")
                     continue
                 best = min(near, key=lambda k: near[k][0])
+                if p['area'] in FAR_AREAS and not (best and near[best][0] <= GFW_KM):
+                    try:                                   # did they hear any ship there within an hour of the image?
+                        heard = heard_near(o, parse(p['time']))
+                    except Exception as exc:
+                        print(f"  {p['time'][:16]} {o['lat']}, {o['lon']}: Global Fishing Watch not read: {exc}")
+                        continue
+                    if heard:
+                        o['gfw'] = {'seen': near[best][0] <= GFW_KM, 'on_ais': True, 'heard': heard}
+                        changed = True
+                        continue
                 if near[best][0] <= GFW_KM:
                     r = near[best][1]
                     o['gfw'] = {'seen': True, 'on_ais': best, **({'mmsi': r['mmsi'], 'name': r['name']} if best else {})}
@@ -529,6 +551,8 @@ def echoes(store_dir: Path, now: datetime, days: int = ECHO_DAYS) -> dict:
             looked += left_over(o) and bool(c.get('imaged'))
             if not (left_over(o) and c.get('holds')):
                 continue
+            if p['area'] in FAR_AREAS and (o.get('gfw') or {}).get('on_ais') is not False:
+                continue                                   # waits for the second opinion
             if any(km(o['lat'], o['lon'], e['lat'], e['lon']) < 1 and abs((t - parse(e['time'])).total_seconds()) < 600 for e in out):
                 continue                                   # the same ship in two areas' passes
             ref = next((r for r, u, lat, lon in seen if abs((t - u).total_seconds()) < 600 and km(o['lat'], o['lon'], lat, lon) <= 1.5), None)
@@ -547,7 +571,7 @@ def queue_beside(store: dict, store_dir: Path, times: set) -> int:
     path = store_dir / 'beside_queue.json'
     queue = json.loads(path.read_text()) if path.exists() else {}
     for p in store['passes']:
-        if p['time'] not in times:
+        if p['time'] not in times or p['area'] in FAR_AREAS:
             continue
         for o in p['detections']:
             n = o.get('near_ais')

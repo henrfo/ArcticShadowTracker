@@ -83,6 +83,7 @@ jobs:
           python scripts/export.py site
           python scripts/pages.py site        # a page per finding, link-preview images, feed.xml
           python scripts/ships.py site || echo "::warning::no ship pages"        # a page per watched ship; scripts/alarm.py notices
+          python scripts/kola_page.py site || echo "::warning::no Kola page"     # in and out past 31E; after the ship pages, which it links to
 
       - name: Deploy to GitHub Pages
         uses: peaceiris/actions-gh-pages@v4

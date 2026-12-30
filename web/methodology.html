@@ -35,7 +35,7 @@
 <body>
 <header>
   <a href="./">Arctic Shadow Tracker</a>
-  <nav><a href="./">Map</a><a href="ship/">Ships</a></nav>
+  <nav><a href="./">Map</a><a href="ship/">Ships</a><a href="kola/">Kola</a></nav>
 </header>
 <main>
 <h1>Method</h1>
@@ -55,18 +55,29 @@ through cloud. This site compares the two, and publishes where they disagree.</p
 its own page with every image.</p>
 <p><b>Log</b>: weaker signals without a radar image: AIS gaps, slowdowns over subsea cables and pipelines, identity
 errors.</p>
-<p><b>Ships not on AIS</b>, on the map for 7 days: in five sea areas, every radar pass is compared with the ships on AIS
+<p><b>Ships not on AIS</b>, on the map for 7 days: in six sea areas, every radar pass is compared with the ships on AIS
 at that minute. An echo outside 12 nm that no ship on AIS explains is looked at again at 10 m. It is shown when it is
 bright in both radar channels, as a hull is, and at most 400 m long. Radar does not show whose ship it is, and warships
 need not carry AIS. About five days later each is compared with <a href="https://globalfishingwatch.org">Global Fishing
 Watch</a>, which looks for ships in the same images and has AIS from more satellites; a ship they have AIS for is removed. Of
-the first 17, they had also seen all 17, and had AIS for 4.</p>
+the first 17, they had also seen all 17, and had AIS for 4. In the area east of 31.8&deg;E, where Norwegian receivers hear less, a ship
+is shown only after they have answered: they had AIS for 9 of the first 11 there.</p>
 <p><b>Replay</b>: up to 30 days, from 16 December 2026 when the archive of AIS begins. Older than 7 days it shows one position
 an hour, and no Norwegian military or police ships. Ships whose AIS positions are impossible are left out.</p>
 
 <p><b><a href="ship/">Ship pages</a></b>: one per sanctioned, shadow-fleet, Russian and Chinese ship, built by the code: where
 its AIS said it was, when it was not heard, every radar check, and news articles that name it. Articles are found by the ship's
 name or IMO number in the outlets' own feeds; only outlet, date and link are kept.</p>
+
+<p id="kola"><b><a href="kola/">Kola, in and out</a></b>: every cargo ship and tanker that sails past 31&deg;E, between 69.5 and 74.5&deg;N. It
+counts when it is heard west of 30&deg;E and then east of 32&deg;E, or the other way, so drifting over the line does not count. Ships of 50 m
+or more, or of unknown length; ships that state no type from 100 m. Each radar image over the ship's AIS position from three days
+before to three days after is checked in the same way as for a finding. On the map: ships radar did not find at their AIS position,
+in an image where it found at least two in three of the other ships checked; ships not heard for more than 12 hours on the way
+past; positions no ship could sail between; and ships on radar that are not on AIS, here or at Global Fishing Watch. One image
+without the ship is enough for the map, but not for a finding. Not in the list: Norwegian military and police ships. From 11
+January 2027 the list is compared with Global Fishing Watch's for 30 December to 5 January; the aim, set before that week, is that at
+least 95% of their passages are in it. The result is published whatever it is.</p>
 
 <h2>Which ships</h2>
 <p>Ships on sanctions and shadow-fleet lists (matched by IMO number), Russian and Chinese ships, and Norwegian military and
@@ -90,7 +101,7 @@ ships on AIS are shown as faint dots.</p>
 <h2>Limits</h2>
 <ul>
   <li>Sentinel-1 does not image every place every day, and misses small ships.</li>
-  <li>Ships without AIS are searched for in five areas, not in all Norwegian waters.</li>
+  <li>Ships without AIS are searched for in six areas, not in all Norwegian waters.</li>
   <li>Radar does not show whose ship an echo is.</li>
   <li id="positions">Satellites deliver messages with a ship's number and a position that is not the ship's. Nearly all of the false ones so
       far are the long-range AIS message, and nearly all are from Chinese ships, most of them fishing vessels. A ship heard only by
@@ -105,11 +116,11 @@ ships on AIS are shown as faint dots.</p>
 <table>
   <tr><th>Source</th><th>Used for</th><th>Licence</th></tr>
   <tr><td>BarentsWatch AIS</td><td>Positions and tracks (Norwegian Coastal Administration)</td><td>NLOD</td></tr>
-  <tr><td>Kystdatahuset</td><td>AIS for whole areas, and the look back over 2026</td><td>NLOD</td></tr>
+  <tr><td>Kystdatahuset</td><td>AIS for whole areas, the look back over 2026, and ships' lengths and IMO numbers</td><td>NLOD</td></tr>
   <tr><td>Danish Maritime Authority</td><td>AIS cross-check south of 60&deg;N</td><td>As published</td></tr>
   <tr><td>Copernicus Sentinel-1</td><td>Radar images</td><td>Copernicus licence</td></tr>
   <tr><td>OpenSanctions</td><td>Sanctions and shadow-fleet lists</td><td>CC BY-NC 4.0</td></tr>
-  <tr><td>Global Fishing Watch</td><td>Earlier names, flags and owners of finding ships</td><td>Non-commercial</td></tr>
+  <tr><td>Global Fishing Watch</td><td>Earlier names, flags and owners of finding ships; second source for ships not on AIS and for the Kola list</td><td>Non-commercial</td></tr>
   <tr><td>Open-Meteo</td><td>Waves and wind</td><td>CC BY 4.0</td></tr>
   <tr><td>gpsjam.org</td><td>GPS interference reported by aircraft</td><td>Credit gpsjam.org</td></tr>
   <tr><td>NRK, The Barents Observer, High North News, gCaptain</td><td>Links to articles that name a ship</td><td>Links only</td></tr>
@@ -118,7 +129,7 @@ ships on AIS are shown as faint dots.</p>
 
 <h2 id="data">Data</h2>
 <p><a href="ships.csv">ships.csv</a> · <a href="ships.geojson">ships.geojson</a> · <a href="cases.csv">cases.csv</a> ·
-<a href="cases.geojson">cases.geojson</a> · <a href="feed.xml">feed.xml</a> ·
+<a href="cases.geojson">cases.geojson</a> · <a href="kola/kola.csv">kola.csv</a> · <a href="feed.xml">feed.xml</a> ·
 <a href="https://github.com/henrfo/ArcticShadowTracker/tree/radar-images">radar pictures</a>. Non-commercial use (the
 sanctions fields). Contains modified Copernicus Sentinel data from 2026 on.</p>
 <p><b><a href="https://github.com/henrfo/ArcticShadowTracker/tree/main/data/archive">Archive</a></b>: one file per day, kept

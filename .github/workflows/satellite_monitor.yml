@@ -51,6 +51,18 @@ jobs:
           BARENTSWATCH_CLIENT_ID: ${{ secrets.BARENTSWATCH_CLIENT_ID }}
         run: python scripts/verify_watched.py
 
+      - name: Kola log (every cargo ship and tanker in and out past 31E, and whether radar saw it; every 6 h)
+        continue-on-error: true
+        env:
+          SENTINEL_CLIENT_ID: ${{ secrets.SENTINEL_CLIENT_ID }}
+          SENTINEL_CLIENT_SECRET: ${{ secrets.SENTINEL_CLIENT_SECRET }}
+          BARENTSWATCH_CLIENT_SECRET: ${{ secrets.BARENTSWATCH_CLIENT_SECRET }}
+          BARENTSWATCH_CLIENT_ID: ${{ secrets.BARENTSWATCH_CLIENT_ID }}
+          GFW_TOKEN: ${{ secrets.GFW_TOKEN }}
+        run: |
+          python scripts/kola.py
+          python scripts/kola.py --test      # once, from 11 January 2027: is the list complete?
+
       - name: The ship's own AIS in position findings (who still hears it; is its track computed)
         continue-on-error: true
         env:
@@ -58,7 +70,7 @@ jobs:
           BARENTSWATCH_CLIENT_ID: ${{ secrets.BARENTSWATCH_CLIENT_ID }}
         run: python scripts/ais_checks.py
 
-      - name: Sea scan (ships on radar that are not on AIS, two areas, 80 m)
+      - name: Sea scan (ships on radar that are not on AIS, six areas, 80 m)
         continue-on-error: true
         env:
           SENTINEL_CLIENT_ID: ${{ secrets.SENTINEL_CLIENT_ID }}
@@ -131,6 +143,8 @@ jobs:
           import glob      # the sea scan's 10 m look at objects without AIS (scripts/scan.py confirm)
           for f in glob.glob('data/detections/*.json'):
               keep |= {o['check10']['image'] for p in json.load(open(f))['passes'] for o in p['detections'] if (o.get('check10') or {}).get('image')}
+          for f in glob.glob('data/kola/20*.json'):      # ships in and out of the Kola coast not found by radar (scripts/kola.py)
+              keep |= {r['image'] for v in json.load(open(f))['lines'] for r in v['looks'] if r.get('image')}
           for f in os.listdir('/tmp/ri'):
               if f not in keep:
                   os.remove(os.path.join('/tmp/ri', f))
@@ -152,10 +166,10 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data/cases.json data/verified.json data/status.json data/units.json data/detections data/beside_queue.json data/jamming.json data/checks.json data/archive data/evidence 2>/dev/null || true
+          git add data/cases.json data/verified.json data/status.json data/units.json data/detections data/beside_queue.json data/jamming.json data/checks.json data/archive data/evidence data/kola 2>/dev/null || true
           if git diff --staged --quiet; then echo "no changes"; exit 0; fi
           git commit -m "Radar investigation $(date -u '+%Y-%m-%d %H:%M UTC')"
           # Same lines changed by another run meanwhile: keep this run's, then check the files still parse.
           git pull --rebase --autostash origin main || { git rebase --abort; git pull --rebase --autostash -X theirs origin main; }
-          python -c "import json,glob; [json.load(open(f)) for f in glob.glob('data/*.json')]"
+          python -c "import json,glob; [json.load(open(f)) for f in glob.glob('data/*.json') + glob.glob('data/kola/*.json')]"
           git push

@@ -37,3 +37,23 @@ def positions(bbox: list, start: datetime, end: datetime) -> dict:
     for fixes in out.values():
         fixes.sort()
     return out
+
+
+def static(mmsis, start: datetime, end: datetime) -> dict:
+    """{mmsi: [{'name', 'imo', 'length_m', 'type', 'from'}, ...]}, oldest first: what each ship said about itself (AIS messages 5
+    and 24) between start and end. Complete months only. Tested 2026-12-30: of 47 ships whose length or IMO number was missing
+    from the live feed it had 42, and PRISMA's length (274 m) as in the ship registers."""
+    mmsis, end = sorted(map(str, mmsis)), min(end, datetime.now(timezone.utc).replace(day=1, hour=0, minute=0, second=0, microsecond=0))
+    out = {}
+    for i in range(0, len(mmsis), 100):
+        resp = requests.get(f'{API}/ais/static-messages', timeout=180, params=[
+            ('start', f'{start:%Y-%m-%dT%H:%M:%SZ}'), ('end', f'{end:%Y-%m-%dT%H:%M:%SZ}'), *(('mmsi', m) for m in mmsis[i:i + 100])])
+        resp.raise_for_status()
+        for r in resp.json().get('data') or []:
+            out.setdefault(str(r['mmsi']), []).append({
+                'name': ' '.join((r.get('name') or '').split()) or None, 'imo': str(r['imoNumber']) if r.get('imoNumber') else None,
+                'length_m': (r.get('dimensionToBow') or 0) + (r.get('dimensionToStern') or 0) or None,
+                'type': r.get('shipType'), 'from': r['validFrom'][:10]})
+    for rows in out.values():
+        rows.sort(key=lambda r: r['from'])
+    return out
