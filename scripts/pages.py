@@ -455,7 +455,7 @@ def page(c: dict, has_preview: bool) -> str:
 <body>
 <header>
   <a href="../">Arctic Shadow Tracker</a>
-  <nav><a href="../#case={e(ref)}">On the map</a><a href="../methodology.html">Method</a></nav>
+  <nav><a href="../#case={e(ref)}">Map</a><a href="../kola/">Kola</a><a href="../ship/">Ships</a><a href="../methodology.html">Method</a></nav>
 </header>
 <main>
 <h1>{e(c['name'])}{f' <span class="ref">({e(c["country"])})</span>' if c.get('country') and c['country'] != 'Unknown' else ''}<span class="ref">{e(ref)}</span></h1>

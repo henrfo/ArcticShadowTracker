@@ -61,6 +61,7 @@ jobs:
           GFW_TOKEN: ${{ secrets.GFW_TOKEN }}
         run: |
           python scripts/kola.py
+          python scripts/kola_inside.py      # once a day: where they were heard after they went in, per Global Fishing Watch
           python scripts/kola.py --test      # once, from 11 January 2027: is the list complete?
 
       - name: The ship's own AIS in position findings (who still hears it; is its track computed)

@@ -58,7 +58,11 @@ AREAS = {'bear_island': [14.5, 73.4, 18.5, 74.5],        # fishing ground; north
          'north_cape': [20.5, 70.9, 26.0, 72.2],         # added 2026-12-08: the tanker route west from Murmansk
          'andoya': [11.5, 68.6, 17.0, 70.0],             # added 2026-12-08: Andøya and Vesterålen offshore, the Svalbard cable landing
          'svalbard_cable': [13.5, 70.0, 18.5, 73.4],     # added 2026-12-08: the Svalbard cable between Andøya and Bear Island
-         'kola_gate': [31.8, 70.0, 34.5, 73.3]}          # added 2026-12-30: east of 'varanger', the way in and out of the Kola coast
+         'kola_gate': [31.8, 70.0, 34.5, 73.3],          # added 2026-12-30: east of 'varanger', the way in and out of the Kola coast
+         'kola_coast': [32.4, 69.2, 41.0, 70.6]}         # added 2026-12-30: along the Russian coast, from Murmansk to the White Sea
+COAST_AREAS = ('kola_coast',)  # Global Fishing Watch often hears nobody here either, also ships that are on AIS before and after. So an object
+                              # is a ship seen by radar, with the ships heard near it: never 'not on AIS'
+FIRST_LOOKBACK_H = 24 * 13    # an area scanned for the first time starts this far back
 FAR_AREAS = ('kola_gate',)    # Norwegian receivers hear too few ships here: of the first 11 objects 'not on AIS', Global Fishing Watch had
                               # AIS for 9. Shown only once they have answered, and never followed beside another ship
 JOB_RES_M = 80
@@ -90,7 +94,7 @@ CONFIRM_PER_RUN = 30
 GFW_AFTER_DAYS = 5         # Global Fishing Watch has an image's ships about this long after it
 GFW_GIVE_UP_DAYS = 14
 GFW_KM = 1.5               # their detection this close, in the same hour, is the same ship
-GFW_PER_RUN = 12
+GFW_PER_RUN = 30
 ECHO_DAYS = 7                # the page shows ships not on AIS from this many days
 
 
@@ -466,13 +470,13 @@ def confirm_all(cop: str, store: dict, used: list) -> int:
     return len(todo)
 
 
-def heard_near(o: dict, t: datetime) -> list:
-    """MMSIs Global Fishing Watch heard within an hour of t in a box about 9 km to each side of the object."""
+def heard_near(o: dict, t: datetime) -> dict:
+    """{MMSI: name} of the ships Global Fishing Watch heard within an hour of t in a box about 9 km to each side of the object."""
     from gfw_hours import report
     w, s, e, n = o['lon'] - .24, o['lat'] - .08, o['lon'] + .24, o['lat'] + .08
     hours = {f'{t + timedelta(hours=h):%Y-%m-%dT%H}' for h in (-1, 0, 1)}
     rows = report([[w, s], [e, s], [e, n], [w, n], [w, s]], f'{t - timedelta(days=1):%Y-%m-%d}', f'{t + timedelta(days=2):%Y-%m-%d}')
-    return sorted({str(r.get('mmsi') or r.get('ssvid')) for r in rows if r['date'][:13].replace(' ', 'T') in hours})
+    return {str(r.get('mmsi') or r.get('ssvid')): r.get('shipName') for r in rows if r['date'][:13].replace(' ', 'T') in hours}
 
 
 def second_opinion(store_dir: Path) -> int:
@@ -496,6 +500,13 @@ def second_opinion(store_dir: Path) -> int:
                 if not (left_over(o) and (o.get('check10') or {}).get('holds')) or 'gfw' in o or asked >= GFW_PER_RUN:
                     continue
                 asked += 1
+                if p['area'] in COAST_AREAS:
+                    try:
+                        o['gfw'] = {'heard': heard_near(o, parse(p['time']))}
+                        changed = True
+                    except Exception as exc:
+                        print(f"  {p['time'][:16]} {o['lat']}, {o['lon']}: Global Fishing Watch not read: {exc}")
+                    continue
                 d = 0.05
                 bbox = [o['lon'] - 3 * d, o['lat'] - d, o['lon'] + 3 * d, o['lat'] + d]
                 try:
@@ -514,7 +525,7 @@ def second_opinion(store_dir: Path) -> int:
                         print(f"  {p['time'][:16]} {o['lat']}, {o['lon']}: Global Fishing Watch not read: {exc}")
                         continue
                     if heard:
-                        o['gfw'] = {'seen': near[best][0] <= GFW_KM, 'on_ais': True, 'heard': heard}
+                        o['gfw'] = {'seen': near[best][0] <= GFW_KM, 'on_ais': True, 'heard': sorted(heard)}
                         changed = True
                         continue
                 if near[best][0] <= GFW_KM:
@@ -540,7 +551,7 @@ def echoes(store_dir: Path, now: datetime, days: int = ECHO_DAYS) -> dict:
     from pages import is_finding
     since = iso(now - timedelta(days=days))
     passes = sorted((p for f in sorted((store_dir / 'detections').glob('*.json')) for p in json.loads(f.read_text())['passes']
-                     if p['time'] >= since), key=lambda p: p['time'])
+                     if p['time'] >= since and p['area'] not in COAST_AREAS), key=lambda p: p['time'])
     cases = json.loads((store_dir / 'cases.json').read_text())['cases'] if (store_dir / 'cases.json').exists() else []
     seen = [(c['ref'], parse(t), lat, lon) for c in cases if c.get('ref') and is_finding(c) for t, lat, lon, _ in sightings(c)]
     out, looked = [], 0
@@ -561,7 +572,7 @@ def echoes(store_dir: Path, now: datetime, days: int = ECHO_DAYS) -> dict:
                         'image': c['image'], 'bbox': c['bbox'], 'seen_twice': bool(o.get('seen_twice')), 'gfw': bool((o.get('gfw') or {}).get('seen')),
                         'near': {'name': n.get('name'), 'mmsi': n['mmsi'], 'km': n['km']} if n else None, **({'ref': ref} if ref else {})})
     sized = [o for p in passes for o in p['detections'] if o.get('ship_sized') and not o.get('inside_12nm')]
-    return {'from': since, 'to': iso(now), 'days': days, 'areas': len(AREAS), 'passes': len(passes),
+    return {'from': since, 'to': iso(now), 'days': days, 'areas': len(AREAS) - len(COAST_AREAS), 'passes': len(passes),
             'km2': sum(p['km2_outside_12nm'] for p in passes), 'on_ais': sum(o.get('kind') == 'ais' for o in sized),
             'looked': looked, 'echoes': out}
 
@@ -571,7 +582,7 @@ def queue_beside(store: dict, store_dir: Path, times: set) -> int:
     path = store_dir / 'beside_queue.json'
     queue = json.loads(path.read_text()) if path.exists() else {}
     for p in store['passes']:
-        if p['time'] not in times or p['area'] in FAR_AREAS:
+        if p['time'] not in times or p['area'] in FAR_AREAS + COAST_AREAS:
             continue
         for o in p['detections']:
             n = o.get('near_ais')
@@ -606,7 +617,9 @@ def job(store_dir: Path) -> int:
     for area, bbox in AREAS.items():
         coast = Coast(bbox)
         done = [parse(p['time']) for p in store['passes'] if p['area'] == area]
-        scenes = [s for s in copernicus.find_scenes(cop, bbox, iso(now - timedelta(hours=JOB_LOOKBACK_H)), iso(now))
+        back = JOB_LOOKBACK_H if done or now.day <= 2 else FIRST_LOOKBACK_H       # each month has its own file: not a first time then
+        since = max(now - timedelta(hours=back), now.replace(day=1, hour=0, minute=0)) if back > JOB_LOOKBACK_H else now - timedelta(hours=back)
+        scenes = [s for s in copernicus.find_scenes(cop, bbox, iso(since), iso(now))
                   if 'VH' in (s['polarizations'] or [])]
         for p in passes(scenes, box(*bbox)):
             if p['cover'] < JOB_MIN_COVER or any(abs((parse(p['time']) - d).total_seconds()) < 300 for d in done):

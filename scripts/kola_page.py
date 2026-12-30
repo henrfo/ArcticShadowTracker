@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """
-The Kola page: what radar and AIS disagree about on a map, and every passage in a list (scripts/kola.py keeps it).
+The Kola account: ships in, ships out, those not out again, what radar and AIS disagree about, and every passage (scripts/kola.py keeps it).
 
-    python scripts/kola_page.py site/        # site/kola/index.html, marks.json (for the front page's map) and kola.csv
+    python scripts/kola_page.py site/        # site/kola/index.html, marks.json (the same for the front page's map and replay) and kola.csv
 
 Run after scripts/ships.py: a ship's name links to its page when it has one. The page shows data and says nothing about what it
 means. No text is written for a single ship.
@@ -11,27 +11,22 @@ means. No text is written for a single ship.
 import csv
 import html
 import json
-import math
 import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from shapely.geometry import box, shape
-
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import kola  # noqa: E402
 from pages import IMAGES, nm  # noqa: E402
-from scan import FAR_AREAS, left_over  # noqa: E402
-from ships import LAND, SORT, shell, stamp, table, when  # noqa: E402
+from kola_inside import AREAS as WATERS, OUT as INSIDE, stretches  # noqa: E402
+from scan import COAST_AREAS, FAR_AREAS, left_over  # noqa: E402
+from ships import SORT, shell, stamp, table, when  # noqa: E402
 
 DATA = kola.DATA
-MAP_DAYS = 30                          # the map and the pictures; the list has everything
+MAP_DAYS = 30                          # the marks, the pictures and the days; the list and the sums have everything
 AREAS = ('varanger', 'north_cape', *FAR_AREAS)        # the sea scan's areas along the way in and out
 MIN_M = 60                             # ships not on AIS: this long at 10 m, or more
-VIEW = (20.5, 37.5, 69.35, 72.75)      # west, east, south, north; wider when a mark lies outside
-WIDTH = 1060
-PLACES = (('NORWAY', 69.62, 24.2), ('RUSSIA', 69.44, 31.2), ('North Cape', 70.93, 25.2), ('Vardø', 70.33, 30.2))
-KEY = (('miss', 'On AIS here, no ship on satellite radar'), ('unknown', 'Ship on satellite radar, not on AIS'))
+NAMES = {'coast': 'off the Kola coast', 'fjord': 'Kola fjord', 'white_sea': 'White Sea', 'pechora': 'Pechora Sea', 'east': 'east of 60°E'}
 E_ = html.escape
 
 
@@ -51,8 +46,30 @@ def unknown(since: str) -> tuple:
                     waiting += 1
                 elif not any(abs((when(p['time']) - when(x['t'])).total_seconds()) < 600 and abs(o['lat'] - x['lat']) < .01
                              and abs(o['lon'] - x['lon']) < .03 for x in out):          # once, also when two areas overlap
-                    out.append({'t': p['time'], 'lat': o['lat'], 'lon': o['lon'], 'length_m': c['length_m'], 'image': c['image']})
+                    out.append({'t': p['time'], 'lat': o['lat'], 'lon': o['lon'], 'length_m': c['length_m'], 'image': c['image'], 'bbox': c['bbox'],
+                                'gfw': bool((o.get('gfw') or {}).get('seen')), 'near': {k: o['near_ais'].get(k) for k in ('name', 'mmsi', 'km')} if o.get('near_ais') else None})
     return out, waiting
+
+
+def seen_inside(since: str) -> list:
+    """Ships on satellite radar along the Russian coast: [{'t', 'lat', 'lon', 'length_m', 'image', 'bbox', 'heard'}]. heard: the ships Global
+    Fishing Watch heard within about 9 km in the same hour, [] when none, None until it has answered."""
+    return [{'t': p['time'], 'lat': o['lat'], 'lon': o['lon'], 'length_m': c['length_m'], 'image': c['image'], 'bbox': c['bbox'],
+             'heard': [n or f'MMSI {m}' for m, n in o['gfw']['heard'].items()] if 'heard' in (o.get('gfw') or {}) else None}
+            for f in sorted((DATA / 'detections').glob('*.json')) for p in json.loads(f.read_text())['passes'] if p['area'] in COAST_AREAS and p['time'] >= since
+            for o in p['detections'] for c in [o.get('check10') or {}] if left_over(o) and c.get('holds') and (c.get('length_m') or 0) >= MIN_M]
+
+
+def port(c: dict) -> str:
+    n = c['port'] or ''
+    return n.title() if n and not n.startswith('RUS-') else f"a quay at {c['lat']:.2f}°N {c['lon']:.2f}°E"
+
+
+def inside(v: dict, ins: dict) -> tuple:
+    """(the last stretch it was heard in during this stay [area, first hour, last hour] or None, its port calls during the stay)"""
+    a, b = v['in']['t'] if v['in'] else '', v['out']['t'] if v['out'] else '9'
+    st = stretches({k: [h for h in hs if a[:13] <= h <= b[:13]] for k, hs in ins.get('hours', {}).get(v['mmsi'], {}).items()})
+    return (st[-1] if st else None), [c for c in ins.get('calls', []) if c['mmsi'] == v['mmsi'] and (c['to'] or '9') >= a[:16] and c['from'] <= b[:16]]
 
 
 def size(length, about: bool = False) -> str:
@@ -63,79 +80,36 @@ def day(t: str) -> str:
     return f'{when(t):%-d %b}'
 
 
-# ---------- the map ----------
-def draw(marks: list) -> str:
-    """marks: [{'kind': 'miss' | 'unknown' | 'other', 'lat', 'lon', 'name', 'when'}]. Rings and dots, each with its name beside it; no label
-    covers a mark, the key or another label. Marks of one kind on the same spot are drawn once, with the names under each other."""
-    west, east, south, north = VIEW
-    if marks:
-        west, east = min(west, min(m['lon'] for m in marks) - 1), max(east, max(m['lon'] for m in marks) + 1)
-        south, north = min(south, min(m['lat'] for m in marks) - .3), max(north, max(m['lat'] for m in marks) + .3)
-    k = math.cos(math.radians((south + north) / 2))
-    s = WIDTH / ((east - west) * k)
-    height = round((north - south) * s)
-    xy = lambda la, lo: ((lo - west) * k * s, (north - la) * s)
-    if not LAND:
-        LAND.extend(shape(f['geometry']).buffer(0) for f in json.loads((DATA / 'ne_50m_land.geojson').read_text())['features'])
-    out, view = [], box(west - 1, south - 1, east + 1, north + 1)
-    for g in LAND:
-        if g.intersects(view):
-            g = g.intersection(view)
-            out += ['<path class="land" d="M' + 'L'.join('%.1f %.1f' % xy(la, lo) for lo, la in p.exterior.coords) + 'Z"/>'
-                    for p in getattr(g, 'geoms', [g]) if p.geom_type == 'Polygon']
-    x = xy(0, kola.GATE)[0]
-    out.append(f'<line class="gate" x1="{x:.0f}" x2="{x:.0f}" y1="0" y2="{xy(70.42, 0)[1]:.0f}"/><text class="q" x="{x + 8:.0f}" y="20">{kola.GATE}°E</text>')
-    for name, la, lo in PLACES:
-        if west < lo < east and south < la < north:
-            out.append('<text class="q place" x="%.0f" y="%.0f">%s</text>' % (*xy(la, lo), name))
-    spots = []
-    for m in marks:
-        x, y = xy(m['lat'], m['lon'])
-        same = next((g for g in spots if g[2] == m['kind'] and math.hypot(g[0] - x, g[1] - y) < 13), None)
-        if same:
-            same[3].append((m['name'], m['when']))
-        else:
-            spots.append([x, y, m['kind'], [(m['name'], m['when'])]])
-    taken = [(x - 13, y - 13, x + 13, y + 13) for x, y, _, _ in spots] + [(0, 0, 332, 66)]
-    for x, y, kind, names in sorted(spots, key=lambda g: -g[0]):
-        w, h = max(7.9 * len(a) + 6.9 * len(b) + 14 for a, b in names), 19 * len(names)
-        spot = None
-        for dy in (0, -20, 20, -32, 32, -46, 46, -64, 64, -84, 84, -110, 110):
-            for left in (False, True):
-                q = (x - 14 - w, y + dy - h / 2, x - 14, y + dy + h / 2) if left else (x + 14, y + dy - h / 2, x + 14 + w, y + dy + h / 2)
-                if q[0] > 4 and q[2] < WIDTH - 4 and q[1] > 4 and q[3] < height - 4 and not any(
-                        q[0] < u[2] and u[0] < q[2] and q[1] < u[3] and u[1] < q[3] for u in taken):
-                    spot = (q, dy, left)
-                    break
-            if spot:
-                break
-        if spot:
-            q, dy, left = spot
-            taken.append(q)
-            if dy:
-                out.append(f'<line class="lead" x1="{x + (-6 if left else 6):.1f}" y1="{y + (6 if dy > 0 else -6):.1f}" x2="{x + (-13 if left else 13):.1f}" y2="{y + dy:.1f}"/>')
-            for n, (a, b) in enumerate(names):
-                out.append(f'<text x="{q[2] - 2 if left else q[0] + 1:.1f}" y="{q[1] + 14 + 19 * n:.1f}"{" text-anchor=end" if left else ""}>{E_(a)}<tspan class="q" dx="7">{E_(b)}</tspan></text>')
-        out.append(sign(kind, x, y) + f'<title>{E_(", ".join(" ".join(n) for n in names))}</title></g>')
-    legend = ''.join(sign(kind, 24, 22 + 23 * i) + f'</g><text x="42" y="{27 + 23 * i}">{t}</text>' for i, (kind, t) in enumerate(KEY))
-    return (f'<svg class="map" viewBox="0 0 {WIDTH} {height}" role="img" aria-label="Map of the marks listed below">{"".join(out)}'
-            f'<g class="key"><rect class="back" x="8" y="6" width="316" height="56" rx="5"/>{legend}</g></svg>')
-
-
-def sign(kind: str, x: float, y: float) -> str:
-    """A ring where a ship should have been, a filled mark where there was one."""
-    if kind == 'unknown':
-        return f'<g><rect class="unknown" x="{x - 5:.1f}" y="{y - 5:.1f}" width="10" height="10" transform="rotate(45 {x:.1f} {y:.1f})"/>'
-    return f'<g><circle class="{kind}" cx="{x:.1f}" cy="{y:.1f}" r="7"/>'
+# ---------- the account ----------
+def bars(crossings: list, now: datetime) -> str:
+    """Ships in (up) and out (down) per day, each with its number: an SVG for this page and the front page."""
+    first = max(kola.START, (now - timedelta(days=MAP_DAYS - 1)).replace(hour=0, minute=0, second=0, microsecond=0))
+    days = [f'{first + timedelta(days=i):%Y-%m-%d}' for i in range((now - first).days + 1)]
+    n = {d: [0, 0] for d in days}
+    for t, way, _ in crossings:
+        if t[:10] in n:
+            n[t[:10]][way < 0] += 1
+    top, slot, left = max(max(v) for v in n.values()) or 1, min(26, 350 / len(days)), 30
+    h, mid = 34 / top, 52
+    out = [f'<text class="w" x="0" y="{mid - 6}">In</text><text class="w" x="0" y="{mid + 13}">Out</text>']
+    for i, (d, (a, b)) in enumerate(n.items()):
+        x = left + i * slot
+        out.append(f'<g><title>{day(d + "T00:00Z")}: {a} in, {b} out</title><rect class="hit" x="{x:.1f}" y="0" width="{slot:.1f}" height="104"/>'
+                   + (f'<rect class="in" x="{x + 2:.1f}" y="{mid - 1 - a * h:.1f}" width="{slot - 4:.1f}" height="{a * h:.1f}"/><text x="{x + slot / 2:.1f}" y="{mid - 5 - a * h:.1f}">{a}</text>' if a else '')
+                   + (f'<rect class="out" x="{x + 2:.1f}" y="{mid + 1}" width="{slot - 4:.1f}" height="{b * h:.1f}"/><text x="{x + slot / 2:.1f}" y="{mid + 11 + b * h:.1f}">{b}</text>' if b else '') + '</g>')
+    end = left + len(days) * slot
+    out.append(f'<line x1="{left}" x2="{end:.1f}" y1="{mid}" y2="{mid}"/><text class="d" x="{left}" y="116">{day(days[0] + "T00:00Z")}</text>'
+               f'<text class="d e" x="{end:.1f}" y="116">{day(days[-1] + "T00:00Z")}</text>')
+    return f'<svg class="bars" viewBox="0 0 384 118" role="img" aria-label="Ships in and out per day">{"".join(out)}</svg>'
 
 
 # ---------- the page ----------
-STYLE = '''<style>main{max-width:1240px} .map{background:#0f1011} .map text{fill:#e4e5e6;font-size:14px;paint-order:stroke;stroke:#0f1011;stroke-width:4px;stroke-linejoin:round}
-.map .q{fill:#8a8e93} .land{fill:#25272a} .place{font-size:11px !important;letter-spacing:.06em} .gate{stroke:#5b5f65;stroke-dasharray:3 6} .lead{stroke:#8a8e93} circle.miss,circle.other{fill:#0f1011;fill-opacity:.6;stroke:#eceef0;stroke-width:2} circle.other{stroke-dasharray:2 3}
-.unknown{fill:#eceef0} .key .back{fill:#18191b;stroke:#25272a} .key text{stroke:none} .c{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:20px 16px}
-.c figcaption b{color:var(--fg);display:block} td{white-space:nowrap} .big{color:var(--fg);font-size:16px} .note{max-width:900px}
-.keys{display:none} .keys svg{width:14px;height:14px;display:inline-block;border:0;vertical-align:-2px;margin-right:8px}
-@media(max-width:700px){.keys{display:block} .key{display:none} .scroll{overflow-x:auto} .scroll .map{width:820px;max-width:none} .c{grid-template-columns:repeat(2,1fr)}}</style>'''
+BARS = '''.bars text{fill:#8a8e93;font-size:9.5px;text-anchor:middle} .bars .w,.bars .d{text-anchor:start;font-size:10.5px} .bars .e{text-anchor:end} .bars line{stroke:#4a4d52}
+.bars .in{fill:#eceef0} .bars .out{fill:#7d8288} .bars .hit{fill:transparent} .bars g:hover .hit{fill:#ffffff10}'''
+STYLE = f'''<style>main{{max-width:1300px}} .note{{max-width:900px}} .c{{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:20px 16px}}
+.c figcaption b{{color:var(--fg);display:block}} td{{white-space:nowrap}} .sum{{display:flex;gap:14px 44px;flex-wrap:wrap;margin:22px 0 6px}} .sum div{{color:var(--muted);font-size:13.5px;max-width:250px}}
+.sum b{{display:block;color:var(--fg);font-size:40px;line-height:1.15;font-weight:600;font-variant-numeric:tabular-nums}} .where{{display:grid;grid-template-columns:auto auto 1fr;gap:7px 16px;max-width:900px}} .where b{{text-align:right;font-variant-numeric:tabular-nums}} .where div{{color:var(--muted)}} .wr{{display:inline-block;white-space:normal;min-width:112px;max-width:138px}} svg.bars{{border:0;max-width:640px;margin:18px 0 4px}} {BARS}
+@media(max-width:700px){{.where{{grid-template-columns:auto 1fr}} .where div{{grid-column:2}} .c{{grid-template-columns:repeat(2,1fr)}} .sum{{gap:14px 28px}}}}</style>'''
 
 
 def figure(image: str, title: str, t: str, text: str, ring: bool) -> str:
@@ -175,20 +149,32 @@ def main() -> int:
     strangers.sort(key=lambda x: x['t'], reverse=True)
 
     answers = {(v['mmsi'], r['time']): r['verdict'] == 'confirmed' for v in lines for r in v['looks'] if r['verdict'] == 'confirmed' or kola.V.counts(r)}
-    there, no = sum(answers.values()), len(answers) - sum(answers.values())
+    there = sum(answers.values())
     test = state.get('test')
     tested = (f"Tested: for {day(test['from'] + 'T00:00Z')} to {when(test['to'] + 'T00:00Z'):%-d %B %Y} Global Fishing Watch, with AIS from more satellites, has {test['theirs']} passages. "
               f"{test['ours']} of them ({test['percent']}%) are in this list." if test else
               f"Being tested since {when(kola.TEST[0] + 'T00:00Z'):%-d %B}: from {kola.TEST_FROM:%-d %B} the list is compared with Global Fishing Watch, which has AIS from more satellites.")
+    now, acc = datetime.now(timezone.utc), kola.account(lines)
+    chart = bars(acc['crossings'], now)
+    ins, coast = kola.load(INSIDE, {}), sorted(seen_inside(since), key=lambda x: x['t'], reverse=True)
+    last = {id(v): inside(v, ins) for v in lines}
+    where = {}                                             # the ships not out again, by where they were last heard
+    for v in acc['not_out']:
+        s = last[id(v)][0]
+        where.setdefault(s[0] if s else None, []).append({'name': v['name'] or f"MMSI {v['mmsi']}", 'mmsi': v['mmsi'], 'length_m': v['length_m'], 't': s and s[2] + ':00Z'})
+    there_now = [{'area': a, 'label': NAMES.get(a, 'not heard inside yet'), 'ships': where[a]} for a in (*WATERS, None) if a in where]
+    calls = [{**{k: c[k] for k in ('lat', 'lon', 'from', 'to')}, 'port': port(c), 'mmsi': v['mmsi'], 'name': v['name'], 'length_m': v['length_m']} for v in lines for c in last[id(v)][1]]
     b = [STYLE, '<h1>Kola, in and out</h1>',
-         f'<p>Every cargo ship and tanker in or out past {kola.GATE}°E, off the Kola coast, since {kola.START:%-d %B %Y}, and whether satellite radar found it where its AIS said it was.</p>',
-         f"<p class=\"big\">{len(lines)} passages, {len({v['mmsi'] for v in lines})} ships. Satellite radar checked {len(answers)} times: the ship was there {there} times, and not there {no} times.</p>",
-         f'<p class="note">{tested}</p>',
-         '<p class="keys note">' + '<br>'.join(f'<svg viewBox="0 0 20 20">{sign(k, 10, 10)}</g></svg>{t}' for k, t in KEY) + '</p><div class="scroll">' + draw([{'kind': 'miss', 'lat': m['lat'], 'lon': m['lon'], 'name': m['name'] + size(m['length_m']), 'when': day(m['t'])} for m in misses]
-                                       + [{'kind': 'unknown', 'lat': s['lat'], 'lon': s['lon'], 'name': f"~{s['length_m']} m", 'when': day(s['t'])} for s in strangers]
-                                       + [{'kind': 'other', 'lat': k['lat'], 'lon': k['lon'], 'name': k['name'] + size(k['length_m']), 'when': day(k['t'])} for k in noted if 'lat' in k]) + '</div>',
-         f'<p class="note">The last {MAP_DAYS} days. Lengths marked ~ are measured in the picture.'
-         + (f" {waiting} more ship{'s' if waiting > 1 else ''} not on AIS here {'wait' if waiting > 1 else 'waits'} for Global Fishing Watch's answer, about five days after the image, and {'are' if waiting > 1 else 'is'} not shown." if waiting else '') + '</p>']
+         f'<p>Cargo ships and tankers past {kola.GATE}°E, off the Kola coast, since {kola.START:%-d %B %Y}. <a href="../#kola">On the map</a></p>',
+         f"<div class=\"sum\"><div><b>{acc['in']}</b>in</div><div><b>{acc['out']}</b>out, {acc['before']} of them there before the count began</div>"
+         f"<div><b>{len(acc['not_out'])}</b>went in, not out again</div><div><b>{there} of {len(answers)}</b>times satellite radar found the ship where its AIS said it was</div></div>",
+         chart, f"<p class=\"note\">{acc['turned']} times a ship was out again within {kola.TURN_H} hours. Those are in the list, but not in the numbers above. {tested}"
+         + (f" {waiting} ship{'s' if waiting > 1 else ''} on radar but not on AIS wait{'' if waiting > 1 else 's'} for Global Fishing Watch's answer and {'are' if waiting > 1 else 'is'} not shown." if waiting else '') + '</p>']
+    if ins:
+        b.append(f"<h2>Where the {len(acc['not_out'])} were last heard</h2><div class=\"where\">" + ''.join(
+            f"<b>{len(w['ships'])}</b><span>{w['label'][0].upper() + w['label'][1:]}</span><div>" + ', '.join(
+                E_(s['name']) + (f" {day(s['t'])}" if s['t'] else '') for s in w['ships']) + '</div>' for w in there_now)
+            + f"</div><p class=\"note\">AIS from Global Fishing Watch, which has land stations and satellites, up to {stamp(when(ins['to'] + ':00Z'))} UTC. Off this coast ships are often not heard for a day or more.</p>")
     if misses:
         b.append('<h2>On AIS here, no ship on satellite radar</h2><div class="c">' + ''.join(
             figure(m['image'], m['name'] + size(m['length_m']), m['t'], f"{m['flag']} flag. No ship within {nm(kola.V.MATCH_KM)} of its AIS position. In the same image radar found {m['found']} of "
@@ -203,19 +189,24 @@ def main() -> int:
         name = E_(v['name'] or f"MMSI {v['mmsi']}")
         rows.append([(f'<a href="../ship/{v["mmsi"]}.html">{name}</a>' if v['mmsi'] in pages else name) + f'<span hidden> {v["mmsi"]}</span>', E_(v['flag']), v['imo'] or '',
                      v['length_m'] or '', stamp(when(v['in']['t'])) if v['in'] else '', stamp(when(v['out']['t'])) if v['out'] else '', found(v),
-                     E_(v.get('destination') or ''), v.get('draught') or '', E_('. '.join(other(k) for k in kola.marks(v) if k['mark'] != 'miss'))])
-    head = ['Ship', 'Flag', 'IMO', 'Length m', 'In', 'Out', 'Found by radar', 'Destination it gave', 'Draught m', 'Noted']
+                     '<span class="wr">' + '. '.join(([f"{NAMES[last[id(v)][0][0]]}, {day(last[id(v)][0][2] + ':00Z')}"] if last[id(v)][0] else []) + [f"{E_(port(c))} {day(c['from'] + 'Z')}" for c in last[id(v)][1]]) + '</span>',
+                     '<span class="wr">' + E_(v.get('destination') or '') + '</span>', v.get('draught') or '', E_('. '.join(other(k) for k in kola.marks(v) if k['mark'] != 'miss'))])
+    head = ['Ship', 'Flag', 'IMO', 'Length m', 'In', 'Out', 'Found by radar', 'Last heard inside', 'Destination', 'Draught m', 'Noted']
     if not any(r[-1] for r in rows):
         head, rows = head[:-1], [r[:-1] for r in rows]
     b.append(table(head, rows))
-    b.append(f'<p class="note">In: heard west of {kola.WEST}°E, then east of {kola.EAST}°E. Out: the other way. A ship that sails back and forth has a line for each time. A ship already east of {kola.GATE}°E on {kola.START:%-d %B} has no time in. "3 of 4": radar found the ship at its AIS '
+    b.append(f'<p class="note">In: heard west of {kola.WEST}°E, then east of {kola.EAST}°E. Out: the other way. A ship already east of {kola.GATE}°E on {kola.START:%-d %B} has no time in. "3 of 4": radar found the ship at its AIS '
              'position in 3 of the 4 images that could tell, from three days before it went in to three days after it came out. Ships under 100 m are not checked. Destination, draught and length are what the '
              f'ship itself says on AIS. <a href="kola.csv">The list as a file</a>. Updated {stamp(when(state["updated"]))} UTC.</p>'
              '<h2>Sources</h2><p class="note">AIS: Norwegian Coastal Administration (BarentsWatch, Kystdatahuset), NLOD. Radar: Sentinel-1, contains modified Copernicus Sentinel data from 2026 on. '
              'Second AIS source: <a href="https://globalfishingwatch.org">Global Fishing Watch</a>. Times in UTC. <a href="../methodology.html#kola">How the list is made</a>.</p>'
-             f'<script>{SORT}if(location.hash){{q.value=decodeURIComponent(location.hash.slice(1));q.oninput()}}const w=document.querySelector(".scroll");w.scrollLeft=w.scrollWidth</script>')
+             f'<script>{SORT}if(location.hash){{q.value=decodeURIComponent(location.hash.slice(1));q.oninput()}}</script>')
     (out / 'index.html').write_text(shell('Kola, in and out', ''.join(b)), encoding='utf-8')
-    (out / 'marks.json').write_text(json.dumps({'updated': state['updated'], 'days': MAP_DAYS, 'passages': len(lines), 'answers': len(answers), 'there': there,
+    (out / 'marks.json').write_text(json.dumps({'updated': state['updated'], 'days': MAP_DAYS, 'since': kola.iso(kola.START), 'gate': kola.GATE, 'answers': len(answers), 'there': there,
+                                                **{k: acc[k] for k in ('in', 'out', 'before', 'turned', 'crossings')}, 'not_out': len(acc['not_out']), 'bars': chart,
+                                                'inside': {'to': ins['to'] + ':00Z', 'where': there_now, 'calls': calls} if ins else None,
+                                                'coast': [{**{k: x for k, x in m.items() if k != 't'}, 'time': m['t']} for m in coast],
+                                                'unknown': [{**{k: x for k, x in m.items() if k != 't'}, 'time': m['t']} for m in strangers],
                                                 'misses': [{**{k: x for k, x in m.items() if k not in ('t', 'mark')}, 'time': m['t']} for m in misses]}, ensure_ascii=False, separators=(',', ':')), encoding='utf-8')
     with open(out / 'kola.csv', 'w', newline='', encoding='utf-8') as f:
         w = csv.writer(f)
@@ -223,7 +214,7 @@ def main() -> int:
         for v in lines:
             w.writerow([v['name'], v['imo'], v['mmsi'], v['flag'], v['length_m'], v['in'] and v['in']['t'], v['out'] and v['out']['t'], sum(r['verdict'] == 'confirmed' for r in v['looks']),
                         sum(kola.V.counts(r) for r in v['looks']), v.get('destination'), v.get('draught')])
-    print(f'Kola page: {len(lines)} passages, {len(misses)} misses, {len(strangers)} ships not on AIS ({waiting} waiting)')
+    print(f'Kola page: {len(lines)} passages, {len(misses)} misses, {len(strangers)} ships not on AIS ({waiting} waiting), {len(coast)} ships seen along the coast, {len(calls)} port calls')
     return 0
 
 

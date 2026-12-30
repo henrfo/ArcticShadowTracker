@@ -56,6 +56,7 @@ GATE, WEST, EAST, SOUTH, NORTH = 31, 30, 32, 69.5, 74.5
 NEAR = [[28, SOUTH], [37, SOUTH], [37, NORTH], [28, NORTH], [28, SOUTH]]      # ships heard here are looked at
 LOOK = (69, 74.5, 14, 37)                                 # radar checks inside this: south, north, west, east
 SILENT_H = 12
+TURN_H = 24                                               # out again this soon: it turned round at the line (gas tankers waiting for orders do)
 AROUND = timedelta(days=3)                                # radar checks this long before and after a passage
 DONE = timedelta(days=4)                                  # a line is finished this long after its last radar check could be
 LATE = timedelta(days=2)                                  # messages from satellites can reach the feed late
@@ -147,13 +148,13 @@ def passages(m: str, fixes: list) -> list:
         if not SOUTH <= b[1] <= NORTH and b[2] > 28:
             continue
         if a and (a[2] - GATE) * (b[2] - GATE) < 0:
-            cross = (b[0], a[0])
+            cross = (b[0], a[0], a[1] + (GATE - a[2]) / (b[2] - a[2]) * (b[1] - a[1]))
         s = 'W' if b[2] < WEST else 'E' if b[2] > EAST else None
         if not s:
             continue
         if side and s != side:
-            after, before = cross or (b[0], last[0])
-            e = {'t': stamp(after), 'heard_before': stamp(before)}
+            after, before, lat = cross or (b[0], last[0], b[1])
+            e = {'t': stamp(after), 'heard_before': stamp(before), 'lat': round(lat, 3)}
             if (after - before) / 60 > SILENT_H:
                 e['silent_h'] = round((after - before) / 60, 1)
             if s == 'E':
@@ -191,6 +192,8 @@ def merge(old: list, new: list) -> list:
             continue
         for k in ('in', 'out', 'jump'):
             x[k] = x.get(k) or v.get(k)
+            if k != 'jump' and x[k] and v[k]:
+                x[k].setdefault('lat', v[k]['lat'])
     return sorted(all_, key=began)
 
 
@@ -363,6 +366,16 @@ def run() -> int:
         for k in marks(v):
             print(f"  {k['mark']}: {v['name']} ({v['mmsi']}) {k['t'][:16]}")
     return 1 if failed and failed == measured else 0
+
+
+def account(all_lines: list) -> dict:
+    """Ships in, ships out, and those that went in and have not come out again. A ship that is out again within TURN_H hours only turned
+    round at the line: counted apart, in neither. in = out again + not out; out = out again + there before the list began."""
+    turned = [v for v in all_lines if v['in'] and v['out'] and parse(v['out']['t']) - parse(v['in']['t']) < timedelta(hours=TURN_H)]
+    rest = [v for v in all_lines if v not in turned]
+    crossings = sorted([(v[k]['t'], 1 if k == 'in' else -1, v[k].get('lat', 72)) for v in rest for k in ('in', 'out') if v[k]])
+    return {'in': sum(c[1] == 1 for c in crossings), 'out': sum(c[1] == -1 for c in crossings), 'turned': len(turned),
+            'not_out': [v for v in rest if v['in'] and not v['out']], 'before': sum(not v['in'] for v in rest), 'crossings': crossings}
 
 
 def marks(v: dict) -> list:

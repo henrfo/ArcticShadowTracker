@@ -115,8 +115,16 @@
   #rclock .d { font-size:14px; color:var(--muted); margin-top:1px; }
   .echo-mark { width:9px; height:9px; box-sizing:border-box; border:1.5px solid var(--alert); background:var(--alert); transform:rotate(45deg); opacity:.85; }      /* filled: a ship was there */
   .echo-mark.big { width:13px; height:13px; } .lines .tag { white-space:pre; line-height:1.35; }
+  .gate-tag { width:max-content; background:rgba(18,19,20,.82); border-radius:4px; padding:2px 7px; font-size:12.5px; color:var(--muted); white-space:nowrap; font-variant-numeric:tabular-nums; cursor:pointer; }
+  .gate-tag.at { transform:translate(-50%,-50%); font-size:12px; } .coast-mark { width:7px; height:7px; background:#9aa0a6; transform:rotate(45deg); opacity:.8; } .quay-mark { width:9px; height:9px; box-sizing:border-box; border:1.5px solid #c9ccd1; background:#17181a; }
+  .gate-tag b { color:var(--fg); font-weight:600; font-size:14px; } .gate-tag.w { transform:translate(calc(-100% - 5px),-100%); } .gate-tag.e { transform:translate(5px,-100%); }
+  .sum { display:flex; gap:26px; margin:12px 0 10px; } .sum div { color:var(--muted); font-size:12.5px; } .sum b { display:block; color:var(--fg); font-size:28px; line-height:1.15; font-weight:600; font-variant-numeric:tabular-nums; }
+  .bars { width:100%; display:block; } .bars text { fill:#8a8e93; font-size:9.5px; text-anchor:middle; } .bars .w, .bars .d { text-anchor:start; font-size:10.5px; } .bars .e { text-anchor:end; }
+  .bars line { stroke:#4a4d52; } .bars .in { fill:#eceef0; } .bars .out { fill:#7d8288; } .bars .hit { fill:transparent; } .bars g:hover .hit { fill:#ffffff10; }
+  #kola .inside { margin:8px 0; } #kola .inside .work { margin:2px 0; padding:0; } #kola .inside b { color:var(--fg); display:inline-block; min-width:20px; text-align:right; margin-right:5px; font-variant-numeric:tabular-nums; }
+  #kola .shots { margin-left:0; } #kola .shot.whole i { display:none; } #kola .links { display:flex; gap:18px; font-size:13px; margin-top:10px; } #kola .links a { color:var(--fg); cursor:pointer; }
   .miss-mark { width:14px; height:14px; box-sizing:border-box; border:1.5px solid var(--alert); border-radius:50%; }      /* a ring: no ship was there */
-  #map.replaying .leaflet-marker-icon.ship, #map.replaying .fring, #map.replaying .stag, #map.replaying .echo { display:none; } #map.replaying .trk { display:none; }   /* replay: each ship draws its track as it goes */
+  #map.replaying .leaflet-marker-icon.ship, #map.replaying .fring, #map.replaying .stag, #map.replaying .echo, #map.replaying .gate-tag.at { display:none; } #map.replaying .trk { display:none; }   /* replay: each ship draws its track as it goes */
   #map.notracks .leaflet-trails-pane { display:none; }
   #map.replaying .leaflet-control-layers { display:none; }    /* the radar picture takes that corner */
   .rdot { filter:drop-shadow(0 0 2px #000); }
@@ -208,7 +216,7 @@
     <div class="sub" id="updated"></div>
   </div>
   <p class="sub" id="tagline">Satellite images checked against where ships say they are in the High North and Arctic waters.</p>
-  <nav><a href="kola/">Kola</a><a href="ship/">Ships</a><a href="methodology.html">Method</a><a id="about-link">About</a></nav>
+  <nav><a href="./">Map</a><a href="kola/">Kola</a><a href="ship/">Ships</a><a href="methodology.html">Method</a><a id="about-link">About</a></nav>
 </header>
 <main id="main">
   <div id="list"></div>
@@ -297,7 +305,7 @@ const evidence = L.layerGroup().addTo(map);      // what's shown for the selecte
 let active = null, UPDATED = null, SHIPS = [], SEEN = {}, GROUPS = {}, CASES = [], LINKED = new Set(), OTHERS = null, LAYERS_CONTROL = null;
 let PAST = null;                // the replay before the 7 days of watch.json (scripts/replay.py)
 let ECHOES = null;              // the sea scan: ships on radar that are not on AIS (scripts/scan.py --echoes)
-let KOLA = null;                // ships in and out past 31E that radar did not find at their AIS position (scripts/kola_page.py)
+let KOLA = null;                // ships in and out past 31E: the account, its marks and pictures (scripts/kola_page.py)
 const HIDDEN = new Set(JSON.parse(localStorage.getItem('hidden') || '[]'));   // categories switched off in the key
 
 function arrow(color, course, moving, hollow, speed) {      // a dot, and a line ahead of it: course, longer when faster
@@ -349,7 +357,7 @@ function declutter(items, blocks = [], covers = '') {
 }
 let STATIC_LABELS = [], STATIC_RINGS = [];      // the map outside the replay: names of findings and of ships tied to them
 const declutterStatic = () => requestAnimationFrame(() => { if (!map.getContainer().classList.contains('replaying'))
-  declutter(STATIC_LABELS, STATIC_RINGS, '.legend, .leaflet-control-layers'); });
+  declutter(STATIC_LABELS, STATIC_RINGS, '.legend, .leaflet-control-layers, .gate-tag'); });
 map.on('zoomend overlayadd overlayremove', declutterStatic);
 
 // Tracks by age: last 2 h a thick line, to 48 h a thin one, to 7 days dotted. Points are [lat, lon, minutes ago].
@@ -800,10 +808,6 @@ function workLine(verified) {   // what was checked, so that no finding means so
   if (e?.passes) box.appendChild(el('div', null, `Sea scan, last ${e.days} days: ${e.passes} radar passes over ` +
     `${(Math.round(e.km2 / 1000) * 1000).toLocaleString('en')} km² of open sea in ${e.areas} areas; radar found ${e.on_ais} ships that were on AIS ` +
     `and ${e.echoes.length} that ${e.echoes.length === 1 ? 'was' : 'were'} not.`));
-  if (KOLA) {
-    const d = el('div', null, `Kola, in and out: ${KOLA.passages} passages; satellite radar checked ${KOLA.answers} times, ${KOLA.answers - KOLA.there} without the ship. `);
-    const a = el('a', null, 'Every passage'); a.href = 'kola/'; a.style.color = 'inherit'; d.appendChild(a); box.appendChild(d);
-  }
   return box;
 }
 
@@ -823,6 +827,19 @@ function openEcho(x) {          // a ship not on AIS from the sea scan: its 10 m
   const a1 = el('a', null, 'Open in Copernicus Browser'); a1.href = copernicusLink(x.lat, x.lon, x.time); a1.target = '_blank'; a1.rel = 'noopener';
   const a2 = el('a', null, 'Download picture'); a2.href = IMAGES + x.image; a2.target = '_blank'; a2.rel = 'noopener';
   src.append('Sentinel-1 · ', a1, ' · ', a2); b.appendChild(src);
+  $('viewer').showModal();
+}
+
+function openCoast(x) {         // a ship radar saw along the Russian coast, and the ships heard near it
+  const b = $('vbody'); b.replaceChildren();
+  const big = el('div', 'big'), im = el('img'); im.src = IMAGES + x.image; im.alt = `Satellite radar picture ${utc(x.time)}`; big.appendChild(im); b.appendChild(big);
+  const line = (t, cls = 'vl') => b.appendChild(el('div', cls, t));
+  line(`${utc(x.time)} · a ship (~${x.length_m} m)`, 'vt');
+  line(`At the centre, ${pos(x.lat, x.lon)}, seen by satellite radar.`);
+  line(x.heard ? (x.heard.length ? `Ships on AIS heard within about 9 km in the same hour: ${x.heard.join(', ')}.` : 'No ship on AIS was heard within about 9 km in the same hour. Off this coast that is common, also for ships that use AIS.')
+               : 'Which ships were heard near it comes from Global Fishing Watch, about five days after the picture.');
+  const src = el('div', 'vl m'), link = (t, h) => { const a = el('a', null, t); a.href = h; a.target = '_blank'; a.rel = 'noopener'; return a; };
+  src.append('Sentinel-1 · ', link('Open in Copernicus Browser', copernicusLink(x.lat, x.lon, x.time)), ' · ', link('Download picture', IMAGES + x.image)); b.appendChild(src);
   $('viewer').showModal();
 }
 
@@ -861,10 +878,20 @@ function openMiss(x) {
              ' · ', link('Its passages', `kola/#${x.mmsi}`)); b.appendChild(src);
   $('viewer').showModal();
 }
-function drawMisses() {
-  const list = missList();
-  if (!LAYERS_CONTROL || !list.length) return;
-  const layer = L.layerGroup();
+const kolaView = () => map.fitBounds([[69.7, 21.5], [74.3, 36.5]]);
+function gateTags(i, o, layer) {       // the account at the line: out on its west side, in on its east side
+  const at = [73.9, KOLA.gate], t = (cls, html) => L.marker(at, { zIndexOffset: 9500, icon: L.divIcon({ className: 'gate', iconSize: [0, 0], html: `<div class="gate-tag ${cls}">${html}</div>` }) })
+    .bindTooltip(`Cargo ships and tankers past ${KOLA.gate}°E`, { direction: 'bottom', offset: [0, 4] }).on('click', () => { location.href = 'kola/'; }).addTo(layer);
+  return [t('w', `<b>${o}</b> out ←`), t('e', `→ in <b>${i}</b>`)];
+}
+const WATERS = { coast: [70.95, 38.2], fjord: [68.55, 32.6], white_sea: [65.9, 38.2], pechora: [69.6, 52.5], east: [71.5, 66] };       // where the count of each stretch is written
+let GATE = [];                          // the two numbers on the map
+const setGate = (i, o) => GATE.forEach((m, k) => { const b = m.getElement()?.querySelector('b'); if (b) b.textContent = k ? i : o; });
+function drawKola() {
+  if (!LAYERS_CONTROL || !KOLA?.crossings) return;
+  const layer = L.layerGroup(), pics = L.layerGroup(), list = missList();
+  L.polyline([[70.42, KOLA.gate], [73.9, KOLA.gate]], { pane: 'infra', color: '#c9ccd1', weight: 1.2, opacity: .7, dashArray: '3 6', interactive: false }).addTo(layer);
+  GATE = gateTags(KOLA.in, KOLA.out, layer);
   const spots = [];
   list.forEach(x => { const s = spots.find(s => missNear(s[0], x)); s ? s.push(x) : spots.push([x]); });
   spots.forEach(s => {
@@ -874,9 +901,75 @@ function drawMisses() {
       .on('click', () => openMiss(x)).addTo(layer);
     STATIC_LABELS.push({ m: tag(at, s.map(x => `${missName(x)} ${missDay(x)}`).join('\n'), css('alert'), -8, 'stag lines').addTo(layer), gap: 11 }); STATIC_RINGS.push([...at, 7]);
   });
+  KOLA.unknown.filter(x => !(ECHOES?.echoes || []).some(e => e.time === x.time && Math.abs(e.lat - x.lat) < .01)).forEach(x => {       // the last week's are drawn by the sea scan
+    const at = [x.lat, x.lon];
+    L.marker(at, { icon: L.divIcon({ className: 'echo', iconSize: [9, 9], html: '<div class="echo-mark"></div>' }) })
+      .bindTooltip(`<b>Ship not on AIS</b><br>Satellite radar ${esc(utc(x.time))}, about ${x.length_m} m`, { direction: 'top', offset: [0, -6] }).on('click', () => openEcho(x)).addTo(layer);
+    STATIC_LABELS.push({ m: tag(at, `~${x.length_m} m ${missDay(x)}`, css('alert'), -8, 'stag').addTo(layer), gap: 9 }); STATIC_RINGS.push([...at, 6]);
+  });
+  // inside: ships radar saw along the coast, quays called at, and how many of the ships not out again were last heard where
+  (KOLA.coast || []).forEach(x => L.marker([x.lat, x.lon], { zIndexOffset: -500, icon: L.divIcon({ className: 'echo', iconSize: [7, 7], html: '<div class="coast-mark"></div>' }) })
+    .bindTooltip(`<b>Ship (~${x.length_m} m)</b><br>Satellite radar ${esc(utc(x.time))}` + (x.heard?.length ? `<br>AIS heard near it: ${esc(x.heard.join(', '))}` : ''), { direction: 'top', offset: [0, -5] })
+    .on('click', () => openCoast(x)).addTo(layer));
+  const quays = [];
+  (KOLA.inside?.calls || []).forEach(c => { const q = quays.find(q => missNear(q[0], c)); q ? q.push(c) : quays.push([c]); });
+  quays.forEach(q => L.marker([q[0].lat, q[0].lon], { icon: L.divIcon({ className: 'echo', iconSize: [9, 9], html: '<div class="quay-mark"></div>' }) })
+    .bindTooltip(`<b>${esc(q[0].port)}</b><br>` + q.map(c => `${esc(missName(c))}, ${missDay({ time: c.from + 'Z' })}${c.to ? ' to ' + missDay({ time: c.to + 'Z' }) : ''}`).join('<br>'), { direction: 'top', offset: [0, -6] }).addTo(layer));
+  (KOLA.inside?.where || []).filter(w => WATERS[w.area]).forEach(w => {
+    const ships = w.ships.map(s => `${esc(missName(s))}, ${missDay({ time: s.t })}`).join('<br>');
+    L.marker(WATERS[w.area], { zIndexOffset: 9400, icon: L.divIcon({ className: 'gate', iconSize: [0, 0], html: `<div class="gate-tag at"><b>${w.ships.length}</b> last heard ${w.area === 'coast' || w.area === 'east' ? esc(w.label) : 'in the ' + esc(w.label)}</div>` }) })
+      .bindTooltip(ships, { direction: 'bottom', offset: [0, 14] }).on('click', () => { location.href = 'kola/'; }).addTo(layer);
+  });
+  const clear = () => {                   // a count that would lie over another, or behind a box, is not shown
+    const boxes = [...document.querySelectorAll('.legend, .leaflet-control-layers, .gate-tag:not(.at)')].map(e => e.getBoundingClientRect());
+    document.querySelectorAll('.gate-tag.at').forEach(e => {
+      const r = e.getBoundingClientRect(), hit = boxes.some(q => q.width && r.left < q.right + 4 && q.left < r.right + 4 && r.top < q.bottom + 2 && q.top < r.bottom + 2);
+      e.style.visibility = hit ? 'hidden' : ''; if (!hit) boxes.push(r);
+    });
+  };
+  map.on('zoomend moveend resize', () => requestAnimationFrame(clear)); setTimeout(clear, 0);
+  // the pictures in their place, once they are large enough on the map to see
+  const under = [...KOLA.unknown.map(x => [x, 9.5, openEcho]), ...[...list].reverse().map(x => [x, 7.5, openMiss])].filter(([x]) => x.image && x.bbox).map(([x, from, open]) => {
+    const [x0, y0, x1, y1] = x.bbox, b = [[y0, x0], [y1, x1]];
+    return [from, L.layerGroup([L.imageOverlay(IMAGES + x.image, b, { opacity: .9, interactive: true }).on('click', () => open(x)),
+                                L.rectangle(b, { color: css('alert'), weight: 1, opacity: .5, dashArray: '3 4', fill: false, interactive: false })])];
+  });
+  const place = () => under.forEach(([from, g]) => map.getZoom() >= from && !replay.on() ? g.addTo(pics) : pics.removeLayer(g));
+  map.on('zoomend', place); place(); pics.addTo(layer);
   layer.addTo(map);
-  LAYERS_CONTROL.addOverlay(layer, `No ship at its AIS position, Kola, ${KOLA.days} days (${list.length})`);
+  LAYERS_CONTROL.addOverlay(layer, 'Kola, in and out, 30 days');
   declutterStatic();
+}
+
+function kolaPanel() {                  // the account in the list: in, out, not out again, per day, and the pictures
+  if (!KOLA?.crossings) return null;
+  const sec = el('div', 'browse'); sec.id = 'kola';
+  sec.appendChild(el('h2', null, 'Kola, in and out'));
+  const sum = el('div', 'sum');
+  [[KOLA.in, 'in'], [KOLA.out, 'out'], [KOLA.not_out, 'went in, not out again']].forEach(([n, t]) => { const d = el('div'); d.append(el('b', null, String(n)), t); sum.appendChild(d); });
+  sec.appendChild(sum);
+  const chart = el('div'); chart.innerHTML = KOLA.bars; sec.appendChild(chart);
+  if (KOLA.inside) {
+    const w = el('div', 'inside'); w.appendChild(el('div', 'work', `Where the ${KOLA.not_out} were last heard, on AIS up to ${missDay({ time: KOLA.inside.to })}:`));
+    KOLA.inside.where.forEach(x => { const r = el('div', 'work'); r.append(el('b', null, String(x.ships.length)), ' ' + x.label); r.title = x.ships.map(s => s.name).join(', '); w.appendChild(r); });
+    sec.appendChild(w);
+  }
+  sec.appendChild(el('div', 'work', `Cargo ships and tankers past ${KOLA.gate}°E since ${missDay({ time: KOLA.since })}. Satellite radar found the ship where its AIS said it was ${KOLA.there} of ${KOLA.answers} times.`));
+  const shots = el('div', 'shots');
+  [...missList().map(x => [x, true]), ...KOLA.unknown.map(x => [x, false])].forEach(([x, miss]) => {
+    const f = el('figure'), s = el('div', miss ? 'shot' : 'shot whole'), im = el('img'); im.loading = 'lazy'; im.src = IMAGES + x.image; im.alt = `Satellite radar picture ${utc(x.time)}`;
+    s.append(im, el('i')); f.append(s, el('figcaption', null, `${miss ? x.name : `~${x.length_m} m`}, ${missDay(x)}`));
+    f.title = 'Show it on the map';
+    f.onclick = () => { if (replay.on()) replay.stop(); const [x0, y0, x1, y1] = x.bbox; map.fitBounds(L.latLngBounds([[y0, x0], [y1, x1]]).pad(.7)); map.getContainer().scrollIntoView({ block: 'nearest' }); };
+    shots.appendChild(f);
+  });
+  if (shots.children.length) sec.append(shots, el('div', 'work', 'With a circle: the ship was on AIS there, radar found none. Without: radar found a ship that is not on AIS.'));
+  const links = el('div', 'links'), link = (t, f, h) => { const a = el('a', null, t); if (h) a.href = h; else a.onclick = f; links.appendChild(a); };
+  link('Show on the map', () => { if (replay.on()) replay.stop(); kolaView(); });
+  link('Replay it', () => { kolaView(); replay.start(); });
+  link('Every passage', null, 'kola/');
+  sec.appendChild(links);
+  return sec;
 }
 
 function render(watch, cases, verified, seen, status) {
@@ -901,6 +994,8 @@ function render(watch, cases, verified, seen, status) {
   });
   fsec.appendChild(workLine(verified));
   list.appendChild(fsec);
+
+  const ksec = kolaPanel(); if (ksec) list.appendChild(ksec);
 
   const lsec = el('div'); lsec.id = 'log';
   lsec.appendChild(el('h2', null, 'Log'));
@@ -982,6 +1077,7 @@ function search() {             // filter the list by name (also former names), 
 }
 
 function openLink() {           // #case=<id> or #ship=<mmsi>
+  if (location.hash === '#kola' && KOLA) kolaView();
   const m = location.hash.match(/^#(case|ship)=(.+)$/);
   if (!m) return;
   const v = decodeURIComponent(m[2]);
@@ -1016,7 +1112,7 @@ function legend(groups) {        // the map key; click a category to show or hid
   box.appendChild(key);
   const rp = el('button', 'rp', `Replay the last ${replay.days()} days`); rp.title = 'Space starts and pauses it'; rp.onclick = () => replay.start(); box.appendChild(rp);
   const mk = el('div', 'key marks');
-  mk.innerHTML = '<span><i class="miss-mark"></i>On AIS here, no ship on satellite radar</span><span><i class="echo-mark"></i>Ship on satellite radar, not on AIS</span>';
+  mk.innerHTML = '<span><i class="miss-mark"></i>On AIS here, no ship on satellite radar</span><span><i class="echo-mark"></i>Ship on satellite radar, not on AIS</span><span><i class="coast-mark"></i>Ship on satellite radar, Russian coast</span><span><i class="quay-mark"></i>Port call, Russian side</span>';
   box.insertBefore(mk, key);
   setTracks(tracksOn());
   L.DomEvent.disableClickPropagation(box);
@@ -1048,7 +1144,8 @@ const replay = (() => {
   const [clockT, clockD] = clock.children;
   map.createPane('trails').style.zIndex = 395; map.getPane('trails').style.pointerEvents = 'none';
   const trails = L.canvas({ pane: 'trails', padding: .3 });         // one canvas for all tracks: many short lines, redrawn every frame
-  let ships = [], events = [], t0 = 0, t1 = 0, now = 0, playing = false, last = 0, holdUntil = 0, shown = '';
+  const CROSS = 18 * 3600e3;
+  let crossed = [], coast = [], ships = [], events = [], t0 = 0, t1 = 0, now = 0, playing = false, last = 0, holdUntil = 0, shown = '';
   const PAUSE_MS = 1800;                                      // playback stops this long on each radar image
   const GAP = 6 * 3600e3, HOLD = 9 * 3600e3;                 // no line across gaps over 6 h; radar images stay on screen 9 h
   const FADE = 24 * 3600e3, NAME_KM = 25;                 // an event fades out over 24 h; ships this close to a showing event are named
@@ -1101,6 +1198,9 @@ const replay = (() => {
         opacity: j < STEPS ? FULL * (j + .5) / STEPS : FULL, interactive: false }).addTo(layer));
       return { s, g, pts, dot, label, open, trail, on: false, named: 0 };
     });
+    crossed = (KOLA?.crossings || []).map(([t, way, lat]) => ({ t: new Date(t).getTime(), way, on: false,
+      line: L.polyline([[lat, KOLA.gate], [lat, KOLA.gate + way * 1.3]], { color: css('alert'), weight: 2.5, interactive: false }) })).filter(c => c.t >= t0);
+    coast = (KOLA?.coast || []).map(x => ({ t: new Date(x.time).getTime(), on: false, dot: L.circleMarker([x.lat, x.lon], { radius: 4, stroke: false, fillColor: '#9aa0a6', interactive: false }) })).filter(c => c.t >= t0);
     events = [];
     CASES.filter(isFinding).forEach(c => {
       (c.satellite_checks || []).forEach(x => events.push({ c, x, kind: 'image', ring: true, t: new Date(x.time).getTime(), lat: x.ais.lat, lon: x.ais.lon,
@@ -1164,6 +1264,19 @@ const replay = (() => {
     clockD.textContent = d.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
     slider.value = Math.round((now - t0) / (t1 - t0) * 1000);
     const at = strength(now), fresh = [];
+    if (KOLA?.crossings) {                    // Kola: ships in and out since the replay's start, and a stroke where each crossed, gone after CROSS
+      let i = 0, o = 0;
+      crossed.forEach(c => {
+        const age = now - c.t, k = age >= 0 && age < CROSS ? 1 - age / CROSS : 0;
+        if (age >= 0) c.way > 0 ? i++ : o++;
+        if (k) { if (!c.on) { c.line.addTo(layer); c.on = true; } c.line.setStyle({ opacity: k }); } else if (c.on) { layer.removeLayer(c.line); c.on = false; }
+      });
+      setGate(i, o);
+      coast.forEach(c => {                    // a ship radar saw off the Russian coast: there when it was seen, then fading out
+        const age = now - c.t, k = age >= 0 && age < FADE ? 1 - age / FADE : 0;
+        if (k) { if (!c.on) { c.dot.addTo(layer); c.on = true; } c.dot.setStyle({ fillOpacity: .9 * k }); } else if (c.on) { layer.removeLayer(c.dot); c.on = false; }
+      });
+    }
     events.forEach(e => {
       const k = at(e);
       if (!k) { if (e.on) { layer.removeLayer(e.mark); e.on = false; } return; }
@@ -1206,7 +1319,7 @@ const replay = (() => {
     const key = cards.map(e => e.x.time + e.c.ref).join();
     if (key !== shown) { shown = key; showCards(cards); }
     [...inset.children].forEach(d => { if (!d.classList.contains('out')) d.style.opacity = cardOpacity(d._e).toFixed(2); });
-    declutter(named_, rings, '#rclock, #rinset .card, #replay, .legend');      // after the pictures, which labels must not go under
+    declutter(named_, rings, '#rclock, #rinset .card, #replay, .legend, .gate-tag');      // after the pictures, which labels must not go under
     lines();
   }
   // Faint lines from the picture's two outer corners to the circle on the map, as a zoom: the picture is that spot.
@@ -1280,9 +1393,9 @@ const replay = (() => {
     auto = byItself === true;
     if (OTHERS && map.hasLayer(OTHERS)) { OTHERS.remove(); OTHERS.hidden_ = true; }
     activate(null); t1 = UPDATED.getTime(); t0 = start0(); now = t0; shown = ''; holdUntil = 0; inset.replaceChildren();
-    build(); layer.addTo(map); map.getContainer().classList.add('replaying'); map.on('move zoom resize', lines); draw(); play(true);
+    build(); layer.addTo(map); map.getContainer().classList.add('replaying'); map.on('move zoom resize', lines); map.fire('zoomend'); draw(); play(true);
   }
-  function stop() { auto = false; play(false); layer.remove(); map.getContainer().classList.remove('replaying'); map.off('move zoom resize', lines); zoom.innerHTML = ''; declutterStatic();
+  function stop() { auto = false; play(false); layer.remove(); map.getContainer().classList.remove('replaying'); map.off('move zoom resize', lines); zoom.innerHTML = ''; if (KOLA?.crossings) setGate(KOLA.in, KOLA.out); map.fire('zoomend'); declutterStatic();
                    if (OTHERS?.hidden_) { OTHERS.addTo(map); OTHERS.hidden_ = false; } }
   return { start, stop, on, days: () => Math.round((UPDATED - start0()) / 864e5), seek: t => { now = new Date(t).getTime(); draw(); }, pause: () => play(false) };
 })();
@@ -1367,7 +1480,8 @@ Promise.all([getJSON('watch.json'), getJSON('cases.json'), getJSON('layers.json'
   ECHOES = echoes; drawEchoes(echoes);
   if (!watch) throw new Error('no data');
   render(watch, cases?.cases || [], verified || {}, seen || {}, status);
-  drawMisses();
+  drawKola();
+  if (location.hash === '#kola') { kolaView(); $('kola')?.scrollIntoView(); }
   // the replay starts by itself once the map is in view, unless the link is to one ship or entry or less motion is asked for
   if (!location.hash && !matchMedia('(prefers-reduced-motion: reduce)').matches)
     new IntersectionObserver((v, o) => { if (v.some(x => x.isIntersecting)) { o.disconnect(); if (!active && !replay.on()) replay.start(true); } },
