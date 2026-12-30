@@ -926,7 +926,6 @@ const replay = (() => {
   const [clockT, clockD] = clock.children;
   map.createPane('trails').style.zIndex = 395; map.getPane('trails').style.pointerEvents = 'none';
   const trails = L.canvas({ pane: 'trails', padding: .3 });         // one canvas for all tracks: many short lines, redrawn every frame
-  const CROSS = 18 * 3600e3;
   let crossed = [], coast = [], ships = [], events = [], t0 = 0, t1 = 0, now = 0, playing = false, last = 0, holdUntil = 0, shown = '';
   const PAUSE_MS = 1800;                                      // playback stops this long on each radar image
   const GAP = 6 * 3600e3, HOLD = 9 * 3600e3;                 // no line across gaps over 6 h; radar images stay on screen 9 h
@@ -980,8 +979,7 @@ const replay = (() => {
         opacity: j < STEPS ? FULL * (j + .5) / STEPS : FULL, interactive: false }).addTo(layer));
       return { s, g, pts, dot, label, open, trail, on: false, named: 0 };
     });
-    crossed = (KOLA?.line ? KOLA.crossings : []).map(([t, way, lat, lon]) => ({ t: new Date(t).getTime(), way, on: false,
-      line: L.polyline([[lat, lon], [lat, lon + way * 1.3]], { color: css('alert'), weight: 2.5, interactive: false }) })).filter(c => c.t >= t0);
+    crossed = (KOLA?.line ? KOLA.crossings : []).map(([t, way]) => ({ t: new Date(t).getTime(), way })).filter(c => c.t >= t0);
     const kolaMark = (x, t, cls) => ({ t: new Date(t).getTime(), on: false, dot: L.marker([x.lat, x.lon], { interactive: false, zIndexOffset: -500, icon: L.divIcon({ className: 'kola-mark', iconSize: [8, 8], html: `<div class="${cls}"></div>` }) }) });
     const ports = {}; (KOLA?.inside?.calls || []).forEach(c => { const k = `${c.lat.toFixed(2)} ${c.lon.toFixed(2)}`; if (!ports[k] || c.from < ports[k].from) ports[k] = c; });
     coast = [...(KOLA?.coast || []).map(x => kolaMark(x, x.time, 'coast-mark')), ...Object.values(ports).map(c => kolaMark(c, c.from + 'Z', 'quay-mark'))];
@@ -1032,13 +1030,9 @@ const replay = (() => {
     clockD.textContent = d.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
     slider.value = Math.round((now - t0) / (t1 - t0) * 1000);
     const at = strength(now), fresh = [];
-    if (KOLA?.crossings) {                    // Kola: ships in and out since the replay's start, and a stroke where each crossed, gone after CROSS
+    if (KOLA?.crossings) {                    // Kola: ships in and out since the replay's start
       let i = 0, o = 0;
-      crossed.forEach(c => {
-        const age = now - c.t, k = age >= 0 && age < CROSS ? 1 - age / CROSS : 0;
-        if (age >= 0) c.way > 0 ? i++ : o++;
-        if (k) { if (!c.on) { c.line.addTo(layer); c.on = true; } c.line.setStyle({ opacity: k }); } else if (c.on) { layer.removeLayer(c.line); c.on = false; }
-      });
+      crossed.forEach(c => { if (now >= c.t) c.way > 0 ? i++ : o++; });
       setGate(i, o);
       coast.forEach(c => {                    // a ship on the Russian side: there from when it was seen, then faint
         const k = kolaSeen(c.t, now);
