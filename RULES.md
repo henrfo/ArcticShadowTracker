@@ -48,9 +48,9 @@ least 95% of their passages are in it. The result is published whatever it is.
 
 In and out are added up like an account, and the balance is in minus out since the count began. Every passage counts, however
 short the stay, so a ship that goes in twice counts twice. Until 30 December 2026 ships that were out again within 24 hours were
-left out of the numbers. **Inside**, past the border, there is no open Norwegian AIS. Where the ships in the list were last heard there, and which
-quays they called at, comes from Global Fishing Watch, about four days late: to about 10 km, or at the port when it
-was in port then. Such a mark is where AIS last heard the ship, not where it is now. The sea scan also covers the Russian coast from Murmansk to the White Sea. A mark there is a ship that satellite radar saw, more than 5 km
+left out of the numbers. **Inside**, past the border, there is no open Norwegian AIS. Their tracks there come from Global
+Fishing Watch, about four days late: the hours each ship was heard, to about 10 km, or at the port while it was in one. A typical ship is
+heard about one hour in five, so there are gaps, and a ship that is inside stays on the map where it was last heard. The sea scan also covers the Russian coast from Murmansk to the White Sea. A mark there is a ship that satellite radar saw, more than 5 km
 from land, with the ships heard within about 9 km in the same hour. It is not called a ship without AIS, because ships that do use AIS
 are often not heard on this coast for a day or more.
 

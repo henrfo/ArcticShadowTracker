@@ -16,11 +16,11 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import kola  # noqa: E402
-from kola_inside import OUT as INSIDE  # noqa: E402
-from kola_places import OUT as PLACES  # noqa: E402
+from kola_tracks import OUT as TRACKS  # noqa: E402
 from scan import COAST_AREAS, FAR_AREAS, left_over  # noqa: E402
 from src import menu  # noqa: E402
-from src.watchlist import lists, load_shadow_fleet  # noqa: E402
+from src.ais_ship_types import get_ship_type  # noqa: E402
+from src.watchlist import lists, load_shadow_fleet, watch_label  # noqa: E402
 
 DATA = kola.DATA
 MAP_DAYS = 30                          # the marks, the pictures and the days; the list and the sums have everything
@@ -92,15 +92,24 @@ def statement(lines: list, not_out: list) -> list:
     return out
 
 
-def port(c: dict) -> str:
-    n = c['port'] or ''
-    return n.title() if n and not n.startswith('RUS-') else f"a quay at {c['lat']:.2f}°N {c['lon']:.2f}°E"
+def minute(t: str) -> int:
+    return int(when(t).timestamp() // 60)
 
 
-def in_port(v: dict, ins: dict) -> list:
-    """Its port calls during this stay."""
-    a, b = v['in']['t'] if v['in'] else '', v['out']['t'] if v['out'] else '9'
-    return [c for c in ins.get('calls', []) if c['mmsi'] == v['mmsi'] and (c['to'] or '9') >= a[:16] and c['from'] <= b[:16]]
+def past_the_border(lines: list, tracks: dict, since: str) -> list:
+    """Each ship as the front page draws every ship, with where it was heard past the line: [{'mmsi', 'watch', ..., 'inside', 'stays': [[in, out],
+    ...], 'points': [[minute, lat, lon], ...]}]. The points are the hours it was heard, placed at the half hour, and where it crossed the line."""
+    out = {}
+    for v in lines:                                        # oldest first, so that the latest passage says whether it is inside
+        r = record(v)
+        s = out.setdefault(v['mmsi'], {'mmsi': v['mmsi'], 'stays': [], 'points': [[minute(h + ':30Z'), la, lo] for h, la, lo in tracks.get(v['mmsi'], []) if h >= since[:13]]})
+        s.update(name=v['name'] or f"MMSI {v['mmsi']}", imo=imo(v), country=v['flag'], length_m=v['length_m'], ship_type=get_ship_type(v.get('type')), inside=bool(v['in'] and not v['out']),
+                 watch=watch_label(v['mmsi'], imo(v), v.get('type'), LISTED) or 'kola', sanction_sources=r.get('sources'), sanction_url=r.get('url'))
+        s['stays'].append([v[k] and minute(v[k]['t']) for k in ('in', 'out')])
+        s['points'] += [[minute(v[k]['t']), v[k]['lat'], round(kola.line(v[k]['lat']), 3)] for k in ('in', 'out') if v[k] and v[k].get('lat') and v[k]['t'] >= since]
+    for s in out.values():
+        s['points'].sort()
+    return [s for s in out.values() if s['points']]
 
 
 def day(t: str) -> str:
@@ -160,11 +169,8 @@ def main() -> int:
     answers = {(v['mmsi'], r['time']): r['verdict'] == 'confirmed' for v in lines for r in v['looks'] if r['verdict'] == 'confirmed' or kola.V.counts(r)}
     there, acc, test = sum(answers.values()), kola.account(lines), state.get('test')
     rows = statement(lines, acc['not_out'])[::-1]
-    ins, coast = kola.load(INSIDE, {}), sorted(seen_inside(since), key=lambda x: x['t'], reverse=True)
-    places = kola.load(PLACES, {})                         # for the map: the ships not out again, where they were last heard
-    ships = [{'name': v['name'] or f"MMSI {v['mmsi']}", 'mmsi': v['mmsi'], 'length_m': v['length_m'], 'lat': p['lat'], 'lon': p['lon'], 'km': p.get('km'),
-              'port': port(p) if 'port' in p else None, 'time': p['hour'] + ':00Z'} for v in acc['not_out'] for p in [places.get(v['mmsi'])] if p and p['hour'] >= v['in']['t'][:13]]
-    calls = [{**{k: c[k] for k in ('lat', 'lon', 'from', 'to')}, 'port': port(c), 'mmsi': v['mmsi'], 'name': v['name'], 'length_m': v['length_m']} for v in lines for c in in_port(v, ins)]
+    coast = sorted(seen_inside(since), key=lambda x: x['t'], reverse=True)
+    ships = past_the_border(lines, kola.load(TRACKS, {}), since)
 
     of = {(v['mmsi'], v[k]['t'], k): v for v in lines for k in ('in', 'out') if v[k]}
     first = day(kola.iso(kola.START))
@@ -191,7 +197,7 @@ def main() -> int:
     (out / 'index.html').write_text(shell('Kola, in and out', ''.join(b)), encoding='utf-8')
     (out / 'marks.json').write_text(json.dumps({'updated': state['updated'], 'days': MAP_DAYS, 'since': kola.iso(kola.START), 'line': [[y, round(kola.line(y), 3)] for y in (70.42, 70.773, 71.104, 71.599, 71.928, 72.419, 72.744, 73.069, 73.384, 73.686)], 'inside_nm': WEST_NM, 'answers': len(answers), 'there': there,
                                                 **{k: acc[k] for k in ('in', 'out', 'before')}, 'crossings': [[t, way, lat, round(kola.line(lat), 3)] for t, way, lat in acc['crossings']], 'not_out': len(acc['not_out']), 'latest': rows[:6],
-                                                'inside': {'to': ins['to'] + ':00Z', 'ships': ships, 'calls': calls} if ins else None,
+                                                'ships': ships,
                                                 'coast': [{**{k: x for k, x in m.items() if k != 't'}, 'time': m['t']} for m in coast],
                                                 'unknown': [{**{k: x for k, x in m.items() if k != 't'}, 'time': m['t']} for m in strangers],
                                                 'misses': [{**{k: x for k, x in m.items() if k not in ('t', 'mark')}, 'time': m['t']} for m in misses]}, ensure_ascii=False, separators=(',', ':')), encoding='utf-8')
@@ -201,7 +207,7 @@ def main() -> int:
         for v in lines:
             w.writerow([v['name'], imo(v), v['mmsi'], v['flag'], lists(record(v).get('sources')), v['length_m'], v['in'] and v['in']['t'], v['out'] and v['out']['t'], sum(r['verdict'] == 'confirmed' for r in v['looks']),
                         sum(kola.V.counts(r) for r in v['looks']), v.get('destination'), v.get('draught')])
-    print(f'Kola page: {len(lines)} passages, {len(misses)} misses, {len(strangers)} ships not on AIS ({waiting} waiting), {len(coast)} ships seen along the coast, {len(calls)} port calls')
+    print(f'Kola page: {len(lines)} passages, {len(misses)} misses, {len(strangers)} ships not on AIS ({waiting} waiting), {len(coast)} ships seen along the coast, {sum(len(x['points']) for x in ships)} positions past the line')
     return 0
 
 

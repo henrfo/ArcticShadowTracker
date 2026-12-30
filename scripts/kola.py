@@ -163,7 +163,7 @@ def side(lat: float, lon: float) -> str | None:
 
 def passages(m: str, fixes: list) -> list:
     """fixes: positions that count, (minutes, lat, lon, ...). [{'mmsi', 'in': {'t', 'heard_before'[, 'silent_h']} | None, 'out': ...}]"""
-    out, was, last, cross, v = [], None, None, None, None
+    out, was, last, cross, v, shore = [], None, None, None, None, False      # shore: it came west into Norwegian territorial waters, not past the line
     for a, b in zip([None] + fixes, fixes):
         if not SOUTH <= b[1] <= NORTH and b[2] > 28:
             continue
@@ -173,6 +173,15 @@ def passages(m: str, fixes: list) -> list:
         if not s:
             continue
         if was and s != was:
+            if s == 'E' and shore and not cross:              # and back east the same way: it never passed the line
+                if v:
+                    v['out'] = None
+                    if not v['in']:
+                        out.remove(v)
+                        v = None
+                was, last, shore = s, b, False
+                continue
+            shore = s == 'W' and not cross and inside_12nm(b[1], b[2])
             after, before, lat = cross or (b[0], last[0], b[1])
             e = {'t': stamp(after), 'heard_before': stamp(before), 'lat': round(lat, 3)}
             if (after - before) / 60 > SILENT_H:
@@ -185,6 +194,10 @@ def passages(m: str, fixes: list) -> list:
             else:
                 v = {'mmsi': m, 'in': None, 'out': e}
                 out.append(v)
+        elif not was:
+            shore = s == 'W' and b[2] > line(b[1])
+        elif cross:
+            shore = False
         was, last, cross = s, b, None                     # an earlier drift over the line is not the next passage
     return out
 

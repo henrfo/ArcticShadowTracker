@@ -9,7 +9,7 @@ sys.path[:0] = [str(ROOT / 'scripts'), str(ROOT)]
 import kola  # noqa: E402
 import kola_inside  # noqa: E402
 import kola_page  # noqa: E402
-import kola_places  # noqa: E402
+import kola_tracks  # noqa: E402
 import scan  # noqa: E402
 
 H = 60
@@ -75,27 +75,38 @@ def test_the_account_adds_up():
     assert a['in'] - len(a['not_out']) == a['out'] - a['before'] and abs(a['crossings'][0][2] - 72) < .01
 
 
-def test_where_a_ship_was_last_heard_is_from_this_stay():
-    ins = {'hours': {'1': {'coast': ['2026-12-10T05', '2026-12-17T08', '2026-12-17T21'], 'white_sea': ['2026-12-20T01', '2026-12-28T00']}},
-           'calls': [{'mmsi': '1', 'port': 'A', 'lat': 69, 'lon': 33, 'from': '2026-12-20T06:00', 'to': '2026-12-20T10:00'}, {'mmsi': '1', 'port': 'B', 'lat': 69, 'lon': 33, 'from': '2026-12-01T00:00', 'to': '2026-12-02T00:00'},
-                     {'mmsi': '2', 'port': 'C', 'lat': 69, 'lon': 33, 'from': '2026-12-20T06:00', 'to': None}]}
-    v = {'mmsi': '1', 'in': {'t': '2026-12-17T07:00:00Z'}, 'out': {'t': '2026-12-25T07:00:00Z'}}
-    assert [c['port'] for c in kola_page.in_port(v, ins)] == ['A'] and kola_page.in_port({**v, 'mmsi': '3'}, ins) == []
-    ships = [{**v, 'out': None}, {'mmsi': '1', 'in': {'t': '2026-12-29T00:00:00Z'}}, {'mmsi': '3', 'in': v['in']}]
-    assert kola_places.last_heard(ships[:1], ins) == {'1': ('2026-12-28T00', 'white_sea')} and kola_places.last_heard(ships[1:], ins) == {}
-    assert kola_places.in_port('1', '2026-12-20T08', ins['calls'])['port'] == 'A' and kola_places.in_port('1', '2026-12-20T12', ins['calls']) is None
-    assert kola_places.in_port('2', '2026-12-28T00', ins['calls'])['port'] == 'C'
+def test_norwegian_waters_and_back_is_not_a_passage():
+    at = lambda *legs: [(h * H, la, lo, 10, 90, 'terra') for h, la, lo in legs]
+    out_, back = [(0, 70.8, 32.5), (2, 70.52, 31.9), (3, 70.45, 31.2)], [(5, 70.52, 31.9), (7, 70.8, 32.5)]      # off Vardoe, east of the line all the way
+    assert kola.inside_12nm(70.45, 31.2) and not kola.inside_12nm(70.52, 31.9) and all(lo > kola.line(la) for _, la, lo in out_)
+    assert kola.passages('1', at(*out_, *back)) == [] == kola.passages('1', at(out_[-1], *back))
+    stay, = kola.passages('1', at((-3, 71.5, 29), (-1, 71.5, 33.5), *out_, *back))
+    assert stay['in'] and stay['out'] is None
+    went, = kola.passages('1', at(*out_, (5, 70.6, 29.5), (6, 71.3, 28)))              # on along the coast: it came out once
+    assert went['out'] and went['in'] is None
+    first, second = kola.passages('1', at(*out_, (5, 70.6, 29.5), (6, 71.3, 28), (50, 71.3, 28), (51, 70.6, 29.5), (53, 70.45, 31.2), (55, 70.8, 32.5)))      # and in again the same way
+    assert first['out'] and second['in'] and not second['out']
 
 
-def test_a_ship_is_placed_in_the_small_box_it_was_heard_in():
-    at, asked = {('1', 'h'): (33.05, 68.98), ('2', 'h'): (40.5, 64.75), ('3', 'h'): (32.4, 67.13)}, []
+def test_a_ship_past_the_border_is_drawn_from_what_was_heard_there():
+    v = {'mmsi': '1', 'name': 'A', 'imo': None, 'flag': 'Panama', 'length_m': 100, 'type': 70, 'in': {'t': '2026-12-17T07:00:00Z', 'lat': 72}, 'out': None}
+    gone = {**v, 'mmsi': '2', 'name': 'B', 'out': {'t': '2026-12-18T07:00:00Z', 'lat': 71}}
+    a, b = kola_page.past_the_border([v, gone], {'1': [['2026-12-10T00', 69, 33], ['2026-12-17T21', 69.3, 33.5]], '3': [['2026-12-17T21', 69, 33]]}, '2026-12-16T00:00:00Z')
+    assert (a['inside'], b['inside'], a['watch'], a['ship_type']) == (True, False, 'kola', 'Cargo') and a['stays'][0][1] is None and len(b['points']) == 2
+    assert a['points'] == [[a['stays'][0][0], 72, round(kola.line(72), 3)], [a['stays'][0][0] + 14 * 60 + 30, 69.3, 33.5]]
+    calls = [{'mmsi': '1', 'lat': 69, 'lon': 33, 'from': '2026-12-20T06:00', 'to': '2026-12-20T10:00'}, {'mmsi': '1', 'lat': 65, 'lon': 40, 'from': '2026-12-25T06:00', 'to': None}]
+    assert kola_tracks.in_port('1', '2026-12-20T08', calls) == (69, 33) and not kola_tracks.in_port('1', '2026-12-20T12', calls) and not kola_tracks.in_port('1', '2026-12-25T08', calls)
 
-    def ask(b, left):
-        asked.append(b)
-        return {x for x in left if b[0] <= at[x][0] < b[2] and b[1] <= at[x][1] < b[3]}
-    got = kola_places.split([31.0, 63.5, 44.5, 69.32], set(at), ask, time.time() + 9)
-    assert set(got) == set(at) and all(b[0] <= at[x][0] < b[2] and b[1] <= at[x][1] < b[3] and max(kola_places.size(b)) <= kola_places.CELL_KM for x, b in got.items())
-    assert len(asked) < 120 and kola_places.split([31.0, 63.5, 44.5, 69.32], set(at), ask, time.time() - 1) == {}
+
+def test_a_position_past_the_border_is_the_middle_of_where_the_ship_was_heard():
+    at = {('1', 'h'): [(33.05, 68.98)], ('2', 'h'): [(40.5, 64.75), (40.5, 64.9)], ('3', 'h'): [(32.4, 67.13)]}
+    box = [31.0, 63.5, 44.5, 69.32]
+
+    def ask(b, mine):
+        return {x for x in mine if any(b[0] <= lo < b[2] and b[1] <= la < b[3] for lo, la in at[x])}
+    got = kola_tracks.split(box, set(at), ask, time.time() + 9)
+    assert set(got) == set(at) and all(abs(la - sum(p[1] for p in at[x]) / len(at[x])) < .06 and abs(lo - at[x][0][0]) < .15 for x, (la, lo) in got.items())
+    assert kola_tracks.split(box, set(at), ask, time.time() - 1) == {} == kola_tracks.split(box, set(at), lambda b, mine: None, time.time() + 9)      # no time, or no answer: asked again next time
 
 
 def test_the_waters_inside_do_not_overlap():
