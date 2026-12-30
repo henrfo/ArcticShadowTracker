@@ -17,7 +17,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import requests
-from flask import Flask, Response, send_file, send_from_directory
+from flask import Flask, Response, redirect, send_file, send_from_directory
 
 PAGES = 'https://henrfo.github.io/ArcticShadowTracker'
 PAGE = Path(__file__).parent / 'web' / 'index.html'
@@ -113,12 +113,16 @@ def finding(name):                   # finding/AST-2026-005.html and its link-pr
 
 @app.route('/ship/')
 @app.route('/ship/<name>')
-def ship(name='index.html'):         # one page per watched ship, their index, and which have one, built by scripts/ships.py
+def ship(name='index.html'):         # one page per ship radar did not find, and which have one, built by scripts/ships.py
     import re
     m = re.fullmatch(r'(?:\d{9}|index)\.(html)|pages\.(json)', name)
     if not m:
         return Response('Not found', status=404)
+    if name == 'index.html':
+        return redirect('/')
     upstream = requests.get(f'{PAGES}/ship/{name}', timeout=15)
+    if upstream.status_code == 404 and m.group(1):          # until 30 December 2026 every watched ship had a page
+        return redirect(f'/#ship={name[:9]}')
     return Response(upstream.content, status=upstream.status_code, mimetype='text/html' if m.group(1) else 'application/json',
                     headers={'Cache-Control': 'no-store'})
 
@@ -129,6 +133,11 @@ def kola(name='index.html'):         # every ship in and out past 31E, built by 
     upstream = requests.get(f'{PAGES}/kola/{name}', timeout=15)
     return Response(upstream.content, status=upstream.status_code, headers={'Cache-Control': 'no-store'},
                     mimetype={'html': 'text/html', 'json': 'application/json', 'csv': 'text/csv'}[name.rsplit('.', 1)[1]])
+
+
+@app.route('/methodology.html')
+def method():
+    return redirect('/about.html', 301)
 
 
 @app.route('/layers.json')

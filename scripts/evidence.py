@@ -97,7 +97,7 @@ def build(c: dict, old: dict, token: str, now: datetime) -> dict:
                      for p in track if p.get('latitude') is not None})
         ais = {'mmsi': mmsi, 'fields': ['time', 'lat', 'lon', 'speed_kn', 'course', 'received_by'],
                'positions': [kept[k] for k in sorted(kept)]}
-    return {'v': 1, 'ref': c['ref'], 'page': f"{PAGE}/finding/{c['ref']}.html", 'method': f'{PAGE}/methodology.html', 'rules': c.get('rules'),
+    return {'v': 1, 'ref': c['ref'], 'page': f"{PAGE}/finding/{c['ref']}.html", 'method': f'{PAGE}/about.html', 'rules': c.get('rules'),
             'status': c['status'], 'ended': c.get('ended'), 'from': iso(start), 'to': iso(end),
             'sources': {'ais': 'BarentsWatch / Norwegian Coastal Administration, NLOD. Rows without received_by: Kystdatahuset, NLOD',
                         'radar': 'Contains modified Copernicus Sentinel data', 'sea': 'Open-Meteo, CC BY 4.0'},

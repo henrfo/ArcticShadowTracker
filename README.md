@@ -6,7 +6,7 @@ Technically: Copernicus Sentinel-1 radar compared with AIS in Norwegian and Bare
 where their AIS says, and ships that are not on AIS at all.
 
 **Live:** https://arcticshadowtracker.eu (mirror: https://henrfo.github.io/ArcticShadowTracker/) ·
-**Method:** [methodology.html](https://arcticshadowtracker.eu/methodology.html) ·
+**Rules:** [RULES.md](RULES.md) ·
 **Feed:** [feed.xml](https://arcticshadowtracker.eu/feed.xml)
 
 ## Findings

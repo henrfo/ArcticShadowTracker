@@ -20,7 +20,7 @@ from src.cases import waiting  # noqa: E402
 from src.watchlist import lists  # noqa: E402
 PAGE = 'https://arcticshadowtracker.eu'
 LICENCE = ('AIS-derived fields: NLOD (BarentsWatch, Norwegian Coastal Administration). Sanctions fields: '
-           'CC BY-NC 4.0 (OpenSanctions), non-commercial use only. Method: ' + PAGE + '/methodology.html')
+           'CC BY-NC 4.0 (OpenSanctions), non-commercial use only. Method: ' + PAGE + '/about.html')
 CATEGORY = {'sanctioned': 'listed', 'shadow_flag_tanker': 'tanker'}          # the names used outside the code
 
 

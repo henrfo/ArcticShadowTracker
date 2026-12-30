@@ -62,37 +62,15 @@
   .meta { color:var(--muted); font-size:13px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; }
   .right { margin-left:auto; padding-left:8px; color:var(--muted); font-size:13px; white-space:nowrap; }
   .more { display:none; } .row.active .more { display:block; }
-  .sec { font-size:13px; font-weight:600; color:var(--fg); margin:14px 0 3px 17px; }
-  .tl { display:grid; grid-template-columns:118px 1fr; gap:8px; margin-left:17px; font-size:13px; color:#c4c6ca; }
-  .tl .t { color:var(--muted); white-space:nowrap; }
-  .shots { display:grid; grid-template-columns:repeat(4, 1fr); gap:8px 6px; margin:10px 0 2px 17px; }
-  .shots figure { margin:0; cursor:pointer; }
-  .shot { position:relative; aspect-ratio:1; overflow:hidden; background:#000; }
-  .shot img { position:absolute; width:300%; height:300%; left:-100%; top:-100%; }            /* the middle third: about 7 km */
-  .shot i { position:absolute; left:50%; top:50%; width:40%; height:40%; transform:translate(-50%,-50%);
-            border:1px solid #9aa0a6; border-radius:50%; opacity:.8; }                         /* 0.8 nm round the AIS position */
-  .shots figcaption { color:var(--muted); font-size:11px; margin-top:3px; font-variant-numeric:tabular-nums; }
-  .shots.whole { grid-template-columns:repeat(3, 1fr); } .shots.whole .shot img { width:100%; height:100%; left:0; top:0; }
   .case .more .line b { color:var(--fg); font-weight:600; }
   .coords { background:rgba(18,19,20,.75); color:var(--muted); font-size:11px; padding:1px 6px; min-width:150px;
             font-variant-numeric:tabular-nums; } .coords:empty { display:none; }
   .leaflet-control-scale-line { background:rgba(18,19,20,.75); color:var(--muted); border-color:#5a5e63; font-size:11px; }
-  #print { display:none; }
-  @media print {
-    body > *:not(#print) { display:none !important; }
-    body { background:#fff; color:#000; font-size:11pt; }
-    #print { display:block; padding:0 8mm; } #print h1 { font-size:16pt; margin:6mm 0 4mm; }
-    #print .ph { font-size:9pt; color:#555; } #print .row { border:none; cursor:auto; box-shadow:none; background:none; }
-    #print .line, #print .tl, #print .tl .t, #print .sec, #print .meta, #print .name, #print b { color:#000 !important; }
-    #print .dot { display:none; } #print .line, #print .tl, #print .sec { margin-left:0; }
-    #print .ids a { display:none; }
-  }
   .line { color:var(--muted); font-size:13px; margin-left:17px; }
   .radar { font-size:13px; margin-left:17px; color:var(--muted); }
   .radar.found { color:var(--fg); } .radar.found b { color:var(--alert); }
-  .dest { color:var(--muted); font-size:12px; margin-left:auto; max-width:130px; text-align:right; overflow-wrap:anywhere; }
   .empty { color:var(--muted); font-size:14px; padding:14px 0; line-height:1.6; }
-  .finding .line, .finding .sec, .finding .tl, .finding .shots, .logrow .line, .logrow .sec, .logrow .tl, .logrow .shots { margin-left:0; }
+  .finding .line, .logrow .line { margin-left:0; }
   .logrow .name { font-weight:500; }
   .row[hidden] { display:none !important; } .entry { padding:16px 8px 18px; } .entry .head { gap:6px; } .entry .name { font-size:15.5px; } .entry .len { color:var(--muted); white-space:nowrap; }
   .entry .right { font-size:14px; } .entry .say { margin-top:2px; } .entry .pics { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:10px; }
@@ -106,8 +84,6 @@
   #kola th { font-weight:400; font-size:13px; color:var(--muted); border:0; } #kola td:first-child { white-space:nowrap; color:var(--muted); } #kola .n { text-align:right; padding-right:0; padding-left:10px; } #kola td a { color:var(--fg); text-decoration-color:#4a4d52; text-underline-offset:3px; }
   #kola .acc { width:auto; min-width:250px; margin-bottom:6px; } #kola .acc td { color:var(--fg); } #kola .acc tr:first-child td { border-top:0; } #kola .acc .t td { font-weight:650; border-top:1.5px solid var(--fg); } #kola .len { color:var(--muted); white-space:nowrap; }
   #log { margin-top:26px; border-top:1px solid var(--line); padding-top:12px; } #log summary { cursor:pointer; color:var(--muted); font-size:14px; }
-  .nw { white-space:nowrap; }
-  .shot.whole img { width:100%; height:100%; left:0; top:0; }
   .work { color:var(--muted); font-size:13px; padding:12px 0 2px; }
   .head .flag { color:var(--muted); white-space:nowrap; }
   .legend .rp { display:block; width:calc(100% - 16px); margin:6px 8px 3px; padding:4px 0; background:none; border:1px solid var(--line);
@@ -149,7 +125,6 @@
   #rinset .pic img { width:100%; height:100%; display:block; }
   #rinset .pic i { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); border:1px solid #eceef0; border-radius:50%; aspect-ratio:1; }
   #rinset .cap { font-size:11.5px; color:#c4c6ca; margin-top:5px; line-height:1.4; } #rinset .cap b { color:var(--fg); font-weight:600; }
-  .evid { color:#c4c6ca; font-size:13px; margin:6px 0 0; }
   #viewer { width:min(780px, 94vw); max-height:94vh; padding:18px 22px 20px; }
   #viewer .big { position:relative; background:#000; margin:34px auto 12px; width:min(100%, 58vh); }
   #viewer .big img { width:100%; display:block; image-rendering:auto; }
@@ -196,7 +171,6 @@
   #ships .row:not(.active) { display:none; } #list.searching #ships .row:not([hidden]) { display:block; }
   .ids { display:none; } .row.active .ids { display:block; } .ids a { color:var(--muted); }
   dialog { background:var(--panel); color:var(--fg); border:1px solid var(--line); border-radius:8px; padding:26px 30px; }
-  #about { max-width:460px; }
   dialog::backdrop { background:rgba(0,0,0,.6); }
   dialog h3 { margin-top:0; } dialog p { color:#cfcfcf; line-height:1.6; } dialog a { color:var(--fg); }
   dialog .small { color:var(--muted); font-size:13px; }
@@ -219,7 +193,7 @@
 <header>
   <h1 class="site"><a href="./" title="Reload with the latest data">Arctic Shadow Tracker</a></h1>
   <p class="sub" id="tagline">Satellite images checked against where ships say they are in the High North and Arctic waters.</p>
-  <nav><a href="./" aria-current=page>Map</a><a href="kola/">Kola</a><a href="ship/">Ships</a><a href="methodology.html">Method</a><a href="./#about">About</a></nav>
+  <nav><a href="./" aria-current=page>Map</a><a href="kola/">Kola</a><a href="about.html">About</a></nav>
   <div class="sub" id="updated"></div>
 </header>
 <main id="main">
@@ -229,22 +203,9 @@
 </main>
 
 <footer id="bar"><div id="sources"></div>
-  <div id="bar-right"><a href="methodology.html">Method</a><a href="methodology.html#data">Data</a><a href="feed.xml">Feed</a><a href="https://bsky.app/profile/arcticshadowtrack.bsky.social">Bluesky</a><a href="https://github.com/henrfo/ArcticShadowTracker">Source</a><a href="https://github.com/henrfo/ArcticShadowTracker/issues/new">Contact</a></div></footer>
+  <div id="bar-right"><a href="https://bsky.app/profile/arcticshadowtrack.bsky.social">Bluesky</a><a href="https://github.com/henrfo/ArcticShadowTracker">Source</a><a href="https://github.com/henrfo/ArcticShadowTracker/issues/new">Contact</a></div></footer>
 
 <dialog id="viewer"><button onclick="this.closest('dialog').close()">Close</button><div id="vbody"></div></dialog>
-
-<dialog id="about">
-  <button onclick="this.closest('dialog').close()">Close</button>
-  <h3>About</h3>
-  <p>Arctic Shadow Tracker compares Sentinel-1 radar images with AIS in Norwegian and Barents waters. When radar does not
-     find a ship where its AIS says it is, or finds a ship that is not on AIS, that is published as a finding, with the
-     images. Identity errors, such as a wrong IMO number, and corrections go in the log.</p>
-  <p class="small">Data: AIS from <a href="https://www.barentswatch.no/">BarentsWatch</a> (NLOD) and the Danish
-     Maritime Authority; satellite images from Copernicus Sentinel-1; sanctions from
-     <a href="https://www.opensanctions.org/">OpenSanctions</a> (CC BY-NC 4.0).</p>
-  <p><a href="methodology.html">Method</a> · <a href="https://bsky.app/profile/arcticshadowtrack.bsky.social">Bluesky</a> · <a href="https://github.com/henrfo/ArcticShadowTracker">Source</a> ·
-     <a href="https://github.com/henrfo/ArcticShadowTracker/issues/new">Contact</a></p>
-</dialog>
 
 <script>
 const IMAGES = location.hostname === 'localhost' ? 'radar/'   // local preview
@@ -274,7 +235,6 @@ function pos(lat, lon) {
   return `${part(lat, 2, 'NS')} ${part(lon, 3, 'EW')}`;
 }
 const cap = t => t ? t.charAt(0).toUpperCase() + t.slice(1) : t;
-const hours = (a, b) => ((new Date(b) - new Date(a)) / 3600e3).toFixed(1);
 function ago(iso) {
   const m = (Date.now() - new Date(iso)) / 60000;
   return m < 60 ? `${Math.round(m)} min ago` : m < 2880 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} days ago`;
@@ -389,22 +349,6 @@ function activate(row, show) {
 map.on('click', () => activate(null));
 
 function showCase(c) {
-  if (c.kind === 'over_infrastructure') {
-    const pts = c.track.slice();
-    L.polyline(c.track, { color: css('alert'), weight: 4, opacity: .9 }).addTo(evidence);
-    tag(c.track[0], `${utc(c.since)}: ${c.speed_min}-${c.speed_max} kn while over ${c.lines.join(', ')}`, css('alert')).addTo(evidence);
-    if (c.stopped_after) {
-      const p = [c.stopped_after.lat, c.stopped_after.lon]; pts.push(p);
-      L.circleMarker(p, { radius: 8, color: css('ok'), weight: 2, fill: false }).addTo(evidence);
-      tag(p, `stopped ${utc(c.stopped_after.time)}${c.stopped_after.near ? ' near ' + c.stopped_after.near : ''}`, css('ok'), 6).addTo(evidence);
-    }
-    (c.satellite_checks || []).forEach(x => {
-      const [x0, y0, x1, y1] = x.bbox;
-      if (x.image) L.imageOverlay(IMAGES + x.image, [[y0, x0], [y1, x1]], { opacity: .85 }).addTo(evidence);
-    });
-    map.fitBounds(L.latLngBounds(pts).pad(0.5), { maxZoom: 12 });
-    return;
-  }
   if (c.kind === 'no_ais') {
     const seen = c.checks.filter(x => x.result === 'beside'), pts = seen.map(x => [x.other.lat, x.other.lon]);
     L.polyline(pts, { color: '#c9ccd1', weight: 1, dashArray: '3 6' }).addTo(evidence);
@@ -415,11 +359,6 @@ function showCase(c) {
         .bindTooltip(`${utc(x.time)}: ${nm(x.other.km)} from ${c.beside.name}`);
     });
     map.fitBounds(L.latLngBounds(pts).pad(0.3), { maxZoom: 11 });
-    return;
-  }
-  if (c.kind === 'identity') {
-    L.circleMarker([c.last.lat, c.last.lon], { radius: 10, color: css('alert'), weight: 2, fill: false }).addTo(evidence);
-    map.setView([c.last.lat, c.last.lon], 8);
     return;
   }
   if (c.kind === 'position_unconfirmed') {
@@ -474,136 +413,17 @@ function shipPage(mmsi) {
   const a = el('a', null, 'Ship page'); a.href = `ship/${mmsi}.html`; a.onclick = e => e.stopPropagation();
   return a;
 }
-const dur = m => m < 90 ? `${Math.round(m)} min` : `${(m / 60).toFixed(m < 600 ? 1 : 0)} h`;
-const infraWord = c => c.line_kinds?.includes('pipeline') && !c.line_kinds?.includes('subsea cable') ? 'pipeline' : 'cable';
-const radarText = x => x.verdict === 'found' && x.echo.km_from_expected <= 5
-  ? `Satellite image: a ~${x.echo.length_m} m ship without AIS, ${nm(x.echo.km_from_expected)} from where it should be`
-  : x.verdict === 'found' ? `Satellite image: an unidentified ~${x.echo.length_m} m object ${nm(x.echo.km_from_expected)} from the ` +
-                            `projected position (wide search, ${nm(x.radius_km)}; could be another ship)`
-  : x.verdict === 'not_found' ? `Satellite image: nothing ship-sized within ${nm(x.radius_km)} of where it should be`
-  : 'Satellite image: does not cover where it should be';
-
-function summary(c) {           // one line, shown collapsed
-  if (c.kind === 'over_infrastructure') {
-    const over = c.lines.join(' and ');
-    return `${c.types.includes('slowdown') ? `Slowed down near ${over}` : c.types.includes('slow') ? `Slow near ${over}` : `Crossed ${over} ${c.crossings} times`}, ${utc(c.since)}`;
-  }
-  if (c.kind === 'position_unconfirmed') {
-    const no = c.satellite_checks.filter(x => x.verdict === 'not_found');
-    const said = c.radio?.words?.statement;          // written by scripts/ais_checks.py (scripts/pages.py silence_words)
-    return `No ship at its AIS position in ${no.length} satellite image${no.length === 1 ? '' : 's'}, ` +
-           `${utc(no[0].time).slice(0, 10)} to ${utc(no.at(-1).time).slice(0, 10)}` + (said ? `. ${said}` : '');
-  }
-  if (c.kind === 'identity') return `Identity discrepancy, ${utc(c.since)}`;
-  if (c.kind === 'no_ais') {
-    const seen = c.checks.filter(x => x.result === 'beside'), d = seen.map(x => x.other.km);
-    return `Not on AIS. ${nm(Math.min(...d))} to ${nm(Math.max(...d))} from ${besideOf(c)} in ${seen.length} radar images, ` +
-           `${utc(seen[0].time).slice(0, 10)} to ${utc(seen.at(-1).time).slice(0, 10)}`;
-  }
-  return `AIS transmission gap from ${utc(c.since)}` +
-    (c.back ? `, ${hours(c.since, c.back.time)} h` : c.status === 'lost' ? ', not heard since' : c.status === 'dark' ? ', ongoing' : '');
-}
-
-function timeline(c) {          // [time or null, observation], in order
-  const t = [];
-  if (c.kind === 'over_infrastructure') {
-    if (c.speed_before != null) t.push([null, `Before: ${c.speed_before >= 7 ? 'in transit at' : 'at'} ${Math.round(c.speed_before)} kn`]);
-    t.push([c.since, `Near ${c.lines.join(' and ')} at ${pos(c.last.lat, c.last.lon)}` +
-                     (c.types.includes('slowdown') && c.from_kn ? `; slowed sharply from ${Math.round(c.from_kn)} kn` : '')]);
-    if (c.slow_minutes) t.push([null, `${dur(c.slow_minutes)} at ${c.speed_min}–${c.speed_max} kn within ${nm(c.types.includes('slowdown') ? 2 : 1)} of the ${infraWord(c)}`]);
-    if (c.types.includes('repeated') && c.crossings) t.push([null, `Crossed ${c.lines.length > 1 ? 'them' : 'it'} ${c.crossings} times`]);
-    if (c.end) t.push([c.end, `Left the ${infraWord(c)}`]);
-    if (c.stopped_after) t.push([c.stopped_after.time, `Stopped${c.stopped_after.near ? ' near ' + c.stopped_after.near : ''}, ` +
-                                                       pos(c.stopped_after.lat, c.stopped_after.lon)]);
-    else if (c.speed_after != null) t.push([null, `After: ${c.speed_after >= 7 ? 'continued at' : 'at'} ${Math.round(c.speed_after)} kn`]);
-    (c.satellite_checks || []).filter(x => x.verdict !== 'no_coverage').forEach(x => t.push([x.time,
-      `Satellite image: ${x.verdict === 'confirmed' ? 'ship seen at its AIS position' + (x.km != null ? ` (${nm(x.km)})` : '') : 'no ship at its AIS position'}`]));
-  } else if (c.kind === 'position_unconfirmed') {
-    const runs = [];                                  // images in a row with the same result are one line
-    c.satellite_checks.forEach(x => { const r = runs.at(-1); if (r && r.verdict === x.verdict) r.items.push(x); else runs.push({ verdict: x.verdict, items: [x] }); });
-    runs.forEach(r => {
-      const n = r.items.length, what = r.verdict === 'confirmed' ? 'a ship at its AIS position' : `no ship within ${nm(1.5)} of its AIS position`;
-      t.push([r.items[0].time, n === 1 ? `Satellite image: ${what}` : `${n} satellite images, to ${utc(r.items.at(-1).time).slice(0, 16)}: ${what}`]);
-    });
-    const j = c.ais_jump;
-    if (j) t.push([j.time, `AIS position ${nm(j.km)} from the one ${j.minutes} min earlier, which would take ${j.knots} kn` +
-                  (j.from?.speed != null && j.from?.course != null ? `; before it the ship was making ${j.from.speed} kn on course ${Math.round(j.from.course)}°` : '')]);
-    t.push(...(c.radio?.words?.timeline || []));
-    t.sort((a, b) => a[0] < b[0] ? -1 : 1);
-  } else if (c.kind === 'no_ais') {
-    c.checks.forEach((x, i) => {
-      if (x.result === 'beside') t.push([x.time, `${pos(x.other.lat, x.other.lon)}, ${nm(x.other.km)} from ${c.beside.name}`]);
-      else if (c.checks[i - 1]?.result !== 'alone') t.push([x.time, `${c.beside.name} alone`]);
-    });
-  } else if (c.kind === 'identity') {
-    c.reasons.forEach(x => t.push([c.since, cap(x)]));
-  } else {
-    t.push([c.since, `Last AIS position ${pos(c.last.lat, c.last.lon)}, ${c.last.speed ?? '?'} kn, course ${Math.round(c.last.course ?? 0)}°`]);
-    t.push([null, c.kind === 'dark_offshore' ? 'Gap began while AIS satellites still heard ships around it'
-                                             : 'Gap began while in range of Norwegian coast stations']);
-    const h = c.heard_nearby;
-    if (h?.ships) t.push([h.from, `${h.ships} other ship${h.ships === 1 ? ' was' : 's were'} heard there in the next hour (${h.positions.join(', ')} positions each)`]);
-    if (c.near && c.near.km <= 50) t.push([null, `${nm(c.near.km)} from ${c.near.kind} ${c.near.name}`]);
-    if (!c.radar.length) t.push([null, c.backtest ? 'No satellite image of that spot during the gap' : 'Waiting for a satellite image taken during the gap']);
-  }
-  c.radar.forEach(x => t.push([x.time, radarText(x)]));
-  if (c.verification?.danish_ais === 'not_heard') t.push([null, c.verification.note]);
-  if (c.verification?.danish_ais === 'pending') t.push([null, 'Danish AIS for that day not yet published (about 3 days later)']);
-  if (c.back) t.push([c.back.time, `AIS back at ${pos(c.back.lat, c.back.lon)}, ${nm(c.moved_km)} from the last position`]);
-  if (c.status === 'lost') t.push([null, 'Not heard since']);
-  if (c.cleared) t.push([null, `Cleared. ${c.cleared.note}`]);
-  if (c.set_aside) t.push([null, `Set aside. ${c.set_aside.reason}`]);
-  return t;
-}
-
-// A finding: radar contradicts AIS (no ship where AIS says, or a ship that is not on AIS). Everything else is the log.
+// A finding: radar contradicts AIS (no ship where AIS says, or a ship that is not on AIS). Nothing else is listed.
 const isFinding = c => !['cleared', 'set_aside'].includes(c.status) && (c.kind === 'position_unconfirmed' || c.kind === 'no_ais' ||
   (c.radar || []).some(x => x.verdict === 'found' && x.echo && x.echo.km_from_expected <= 5));
 const lastSeen = c => [c.since, ...(c.satellite_checks || []).map(x => x.time), ...(c.checks || []).filter(x => x.result === 'beside').map(x => x.time),
                        ...(c.radar || []).map(x => x.time)].sort().pop();
 
 const isEnded = c => c.status === 'ended' && !!c.ended;
-const latestImage = c => [...(c.satellite_checks || []), ...(c.checks || []), ...(c.radar || [])].map(x => x.time).sort().pop();
-function stateText(c) {         // ongoing or ended, and what the latest image shows
-  if (isEnded(c)) return `Ended ${utc(c.ended.time)}: ${c.ended.reason}.`;
-  if (c.kind === 'no_ais') {
-    const seen = c.checks.filter(x => x.result === 'beside').at(-1), last = c.checks.at(-1);
-    return last.result !== 'beside' ? `Ongoing. Last seen beside ${c.beside.name} ${utc(seen.time)}; not there in the latest image, ${utc(last.time)}.`
-                                    : `Ongoing. Latest radar image ${utc(last.time)}.`;
-  }
-  if (c.kind === 'position_unconfirmed') return `Ongoing. Latest radar image ${utc(latestImage(c))}: still no ship at its AIS position.` +
-                                                (c.radio?.words?.state ? ` ${c.radio.words.state}` : '');
-  return `Ongoing. Latest radar image ${utc(latestImage(c))}.`;
-}
-const range = xs => xs.length ? (Math.min(...xs) === Math.max(...xs) ? `${Math.min(...xs)}` : `${Math.min(...xs)}–${Math.max(...xs)}`) : '';
-
 function copernicusLink(lat, lon, t) {   // the same pass in Copernicus Browser (free; choose 'Use anonymously')
   const a = new Date(new Date(t).getTime() - 60e3).toISOString(), b = new Date(new Date(t).getTime() + 120e3).toISOString();
   return `https://browser.dataspace.copernicus.eu/?zoom=11&lat=${lat.toFixed(4)}&lng=${lon.toFixed(4)}&themeId=DEFAULT-THEME` +
          `&datasetId=S1_CDAS_IW_VVVH&fromTime=${encodeURIComponent(a)}&toTime=${encodeURIComponent(b)}&layerId=IW_VH_DB&dateMode=TIME_RANGE`;
-}
-
-function evidenceLine(c) {      // one sentence: why the empty images count
-  if (c.kind !== 'position_unconfirmed') return null;
-  const no = c.satellite_checks.filter(x => x.verdict === 'not_found'), ctl = no.map(x => x.controls).filter(x => x && x.v === 2);
-  const shown = ctl.filter(x => x.ships), n = shown.reduce((a, x) => a + x.ships, 0), f = shown.reduce((a, x) => a + x.found, 0);
-  const waves = no.map(x => x.sea?.wave_m).filter(v => v != null);
-  const parts = [];
-  if (n) parts.push(`In ${shown.length} of the ${no.length} images without it, radar found ${f} of the ${n} nearest other ships of 60 m or more ` +
-                    `on AIS in the same image (${range(shown.flatMap(x => x.list.map(y => y.km)))} km away).`);
-  if (waves.length) parts.push(`Waves ${range(waves)} m.`);
-  const own = [], r = c.radio || {}, t = c.track || {}, num = x => x.toLocaleString('en');      // the ship's own AIS (scripts/ais_checks.py)
-  if (r.silences) own.push(...(r.words?.lines || []));
-  else if (r.not_heard) own.push(`Norwegian land stations last received its signal ${utc(r.last_land)}. Since then its ${num(r.satellite_since)} ` +
-    `positions have come only through satellites, while land stations received ${num(r.others.land)} positions from ${r.others.ships} other ships ` +
-    `near the positions it broadcast.`);
-  if (t.generated) own.push(`Since ${t.from.slice(0, 10)} its positions lie a median ${t.jitter_m} m from the line through their neighbours` +
-    `${t.before_m ? ` (before: ${t.before_m} m)` : ''}. GPS positions of ships jitter by 2.6 m or more; a track this smooth is computed.`);
-  if (!parts.length && !own.length) return null;
-  const box = el('div');
-  if (parts.length) box.appendChild(el('div', 'evid', parts.join(' ')));
-  if (own.length) box.appendChild(el('div', 'evid', 'Its own AIS: ' + own.join(' ')));
-  return box;
 }
 
 function openViewer(c, x) {     // one radar picture, large, with everything known about it
@@ -619,18 +439,15 @@ function openViewer(c, x) {     // one radar picture, large, with everything kno
     line(`${utc(x.time)} · ${x.verdict === 'confirmed' ? `a ship at its AIS position (${nm(x.km)})` : `no ship within ${nm(1.5)} of its AIS position`}`, 'vt');
     line(`Circle: the position ${c.name} broadcast at that minute, ${pos(lat, lon)}.`);
     const k = x.controls;
-    if (k && k.v === 2) line(k.ships ? `Radar found ${k.found} of the ${k.ships} nearest other ships of 60 m or more on AIS in this image: ` +
-                                       k.list.map(y => `${y.name} (${y.km} km)`).join(', ') + '.'
-                                     : 'No other ship of 60 m or more on AIS within 150 km in this image.');
+    if (k?.ships && x.verdict === 'not_found') line(`In the same picture radar found ${k.found} of ${k.ships} other ships checked.`);
   } else {
     [lat, lon] = [x.ship.lat, x.ship.lon];
     b.appendChild(big);
     line(`${utc(x.time)} · ${x.result === 'beside' ? `a ship not on AIS ${nm(x.other.km)} from ${c.beside.name}` : `${c.beside.name} alone`}`, 'vt');
     line(`${c.beside.name} at ${pos(lat, lon)}` + (x.other ? `; the other ship at ${pos(x.other.lat, x.other.lon)}.` : '.'));
   }
-  if (x.sea) line(`Sea state (Open-Meteo model): waves ${x.sea.wave_m} m, wind ${x.sea.wind_ms} m/s.`);
   const src = el('div', 'vl m');
-  src.append(`Sentinel-1${x.scene ? ' scene ' + x.scene : ''} · `);
+  src.append('Sentinel-1 · ');
   const a1 = el('a', null, 'Open in Copernicus Browser'); a1.href = copernicusLink(lat, lon, x.time); a1.target = '_blank'; a1.rel = 'noopener';
   const a2 = el('a', null, 'Download picture'); a2.href = IMAGES + x.image; a2.target = '_blank'; a2.rel = 'noopener';
   src.append(a1, ' · ', a2); b.appendChild(src);
@@ -672,7 +489,8 @@ function findingFace(r, c) {
     return entry(r, name, null, seen.at(-1).time, `On radar, not on AIS, ${nm(Math.min(...far))} to ${nm(Math.max(...far))} from ${besideOf(c)} in ${seen.length} radar pictures ${days(seen.map(x => x.time))}.`,
       shown.map(x => picture(x.image, `${minute(x.time)}. Two ships, one of them on AIS.`, false, wide(x.bbox), () => openViewer(c, x))));
   }
-  return entry(r, name, c.length_m, lastSeen(c), `${summary(c)} ${stateText(c)}`, []);
+  const x = c.radar.find(x => x.verdict === 'found');          // radar saw a ship where one that stopped sending AIS should be
+  return entry(r, name, c.length_m, x.time, `Not on AIS from ${minute(c.since)}. On radar ${nm(x.echo.km_from_expected)} from where it should be.`, []);
 }
 function missEntry(list, checks) {      // one ship, the pictures without it oldest first
   const x = list.at(-1), back = backOf(checks, x.time), r = el('div', 'row');
@@ -692,94 +510,22 @@ function unknownEntry(x) {
   return r;
 }
 
-function caseRow(c, mode = 'log') {
-  const r = el('div', 'row case ' + (mode === 'finding' ? 'finding' : 'logrow'));
-  const head = el('div', 'head');
-  head.append(el('span', 'name', c.name), ...(c.country && c.country !== 'Unknown' ? [el('span', 'flag', `(${c.country})`)] : []),
-              el('span', 'meta', c.ref || ''));
-  if (mode === 'finding') {
-    findingFace(r, c);
-  }
-  else if (c.status === 'set_aside' && c.set_aside) {          // a correction, one line: what it was; the full reason when opened
-    const first = c.set_aside.reason.split(/[:;]|\.\s/)[0].trim().replace(/\.$/, '');
-    r.append(head, el('div', 'line', `Set aside: ${/^[A-Z][a-z]/.test(first) ? first[0].toLowerCase() + first.slice(1) : first}`));
-  }
-  else r.append(head, el('div', 'line', summary(c) + (c.status === 'cleared' ? ' · cleared' : c.status === 'set_aside' ? ' · set aside' : '')));
-  const more = el('div', 'more');
-  const sec = t => more.appendChild(el('div', 'sec', t));
-  sec('Vessel');
-  more.appendChild(el('div', 'line', c.kind === 'no_ais'
-    ? 'Not on AIS.' + (c.radar_length_m ? ` Radar length about ${c.radar_length_m[0]} to ${c.radar_length_m[1]} m.` : '') + ' Radar does not show whose ship it is.'
-    : `${typeName(c)}, ${c.country} flag` + (c.watch === 'sanctioned' ? `; ${listedBy(c.sanction_sources)}` : '')));
-  const id = c.gfw;
-  if (id?.names?.length > 1) more.appendChild(el('div', 'line', 'Names and flags: ' + id.names.map(n =>
-    `${n.name} (${n.flag || 'flag unknown'}${n.from ? `, ${n.from}${n.to && n.to !== n.from ? '–' + n.to : ''}` : ''})`).join(', ') + '.'));
-  if (id?.owners?.length) more.appendChild(el('div', 'line', 'Registered owners: ' + id.owners.map(o =>
-    `${o.name}${o.flag ? ` (${o.flag})` : ''}${o.from ? `, ${o.from}${o.to && o.to !== o.from ? '–' + o.to : ''}` : ''}`).join('; ') + '.'));
-  sec('Timeline (UTC)');
-  timeline(c).forEach(([t, text]) => { const d = el('div', 'tl'); d.append(el('span', 't', t ? utc(t).slice(0, 16) : ''), el('span', null, text)); more.appendChild(d); });
-  if (c.links?.length) { sec('Near other findings'); c.links.forEach(l => more.appendChild(el('div', 'evid', l.text))); }   // scripts/ais_checks.py
-  if (c.kind === 'position_unconfirmed' && c.satellite_checks.some(x => x.image)) {
-    sec('Radar images, circle at the AIS position');
-    const ev = evidenceLine(c); if (ev) more.appendChild(ev);
-    const grid = el('div', 'shots');
-    c.satellite_checks.filter(x => x.image).forEach(x => {
-      const f = el('figure'), d = el('div', 'shot'), im = el('img');
-      im.src = IMAGES + x.image; im.loading = 'lazy'; im.alt = '';
-      d.append(im, el('i')); f.append(d, el('figcaption', null, utc(x.time).slice(5, 16)));
-      const [x0, y0, x1, y1] = x.bbox;
-      f.onclick = e => { e.stopPropagation(); map.fitBounds([[y0, x0], [y1, x1]]); openViewer(c, x); };
-      grid.appendChild(f);
-    });
-    more.appendChild(grid);
-  }
-  if (c.kind === 'no_ais') {
-    sec(`Radar images, both ships, 2.4 nm across`);
-    const grid = el('div', 'shots whole');
-    c.checks.filter(x => x.image).forEach(x => {
-      const f = el('figure'), d = el('div', 'shot'), im = el('img');
-      im.src = IMAGES + x.image; im.loading = 'lazy'; im.alt = '';
-      d.append(im); f.append(d, el('figcaption', null, utc(x.time).slice(5, 16)));
-      const [x0, y0, x1, y1] = x.bbox;
-      f.onclick = e => { e.stopPropagation(); map.fitBounds([[y0, x0], [y1, x1]]); openViewer(c, x); };
-      grid.appendChild(f);
-    });
-    more.appendChild(grid);
-  }
-  sec('Sources');
-  const src = ['AIS: BarentsWatch (Norwegian Coastal Administration)' + (c.kind === 'no_ais' ? `, for ${c.beside.name}` : '')];
-  if (c.verification?.danish_ais || c.cleared) src.push('AIS: Danish Maritime Authority' + (c.cleared?.by?.match(/\(.+\)/)?.[0] ? ' ' + c.cleared.by.match(/\(.+\)/)[0] : ''));
-  const imgs = [...c.radar, ...(c.satellite_checks || []), ...(c.checks || [])].filter(x => x.verdict !== 'no_coverage');
-  if (imgs.length) src.push('Satellite: Copernicus Sentinel-1, ' + (imgs.length > 4 ? `${imgs.length} images` : imgs.map(x => utc(x.time).slice(0, 16)).join(', ')));
-  if (c.watch === 'sanctioned') src.push('Sanctions: OpenSanctions');
-  if (c.gfw) src.push('Identity: Global Fishing Watch (globalfishingwatch.org)');
-  if (c.backtest) src.push('Found by the backtest of the preceding 14 days, run 2026-12-06');
-  src.forEach(x => more.appendChild(el('div', 'line', x)));
-  const printLink = el('a', null, 'Print'); printLink.href = '#';
-  printLink.onclick = e => { e.preventDefault(); e.stopPropagation(); printCase(c, r); };
-  const ref = c.ref || c.id;
-  let extra = printLink;
-  if (isFinding(c) && c.ref) {
-    const page = el('a', null, 'Finding page'); page.href = `finding/${c.ref}.html`; page.onclick = e => e.stopPropagation();
-    extra = el('span'); extra.append(page, ' · ', printLink);
-  }
-  more.appendChild(idLine('#case=' + encodeURIComponent(ref), [c.ref, c.merged_refs?.length && `includes ${c.merged_refs.join(', ')}`, c.mmsi && `MMSI ${c.mmsi}`, c.imo && `IMO ${c.imo}`], extra));
-  r.appendChild(more);
+function caseRow(c) {           // a finding: what was seen, two pictures, and its page with all of them
+  const r = el('div', 'row case finding'); findingFace(r, c);
+  const page = el('a', null, 'Every picture'), more = el('div', 'more line'); page.href = `finding/${c.ref}.html`; page.onclick = e => e.stopPropagation();
+  more.style.margin = '10px 0 0'; more.append(page); r.appendChild(more);
   r.dataset.case = c.id; r.dataset.ref = c.ref || ''; r.dataset.merged = (c.merged_refs || []).join(' ');
   r.dataset.search = [c.name, c.mmsi, c.imo, c.ref, ...(c.merged_refs || []), c.beside?.name].join(' ').toUpperCase();
-  r.onclick = () => { activate(r, () => showCase(c)); history.replaceState(null, '', '#case=' + encodeURIComponent(ref)); };
+  r.onclick = () => { activate(r, () => showCase(c)); history.replaceState(null, '', '#case=' + encodeURIComponent(c.ref || c.id)); };
   return r;
 }
-
-function printCase(c, r) {      // the record alone, on paper or as PDF
-  const p = $('print'), copy = r.cloneNode(true);
-  copy.classList.add('active');
-  copy.querySelectorAll('.head .name, .head .meta, .strip').forEach(e => e.remove());  // the title says it
-  copy.querySelectorAll('.ids').forEach(d => { d.textContent = d.textContent.replace(/ · Copy link.*$/, ''); });
-  p.replaceChildren(el('div', 'ph', `Arctic Shadow Tracker · Case ${c.ref} · printed ${utc(new Date())}`),
-                    el('h1', null, `${c.ref}  ${c.name}`), copy,
-                    el('div', 'ph', `${location.origin}${location.pathname}#case=${c.ref}`));
-  window.print();
+function asideRow(c) {          // a finding that was wrong: one line
+  const r = el('div', 'row case logrow'), why = c.set_aside?.reason.split(/[:;]|\.\s/)[0].trim().replace(/\.$/, '') || '';
+  r.append(el('div', 'line', `${dayOf(c.since)}. ${c.name}. Set aside: ${/^[A-Z][a-z]/.test(why) ? why[0].toLowerCase() + why.slice(1) : why}.`));
+  r.dataset.case = c.id; r.dataset.ref = c.ref || ''; r.dataset.merged = (c.merged_refs || []).join(' ');
+  r.dataset.search = [c.name, c.ref].join(' ').toUpperCase();
+  r.onclick = () => { activate(r, () => showCase(c)); history.replaceState(null, '', '#case=' + encodeURIComponent(c.ref || c.id)); };
+  return r;
 }
 
 function satelliteLine(v) {     // latest satellite check of this ship's AIS position
@@ -854,8 +600,6 @@ function workLine(verified) {   // what was checked, so that no finding means so
   return box;
 }
 
-const echoWhat = x => (x.length_m ? `about ${x.length_m} m; ` : '') +
-  (x.near ? `nearest ship on AIS ${nm(x.near.km)} away` : 'no ship on AIS in the image');
 function openEcho(x) {          // a ship not on AIS from the sea scan: its 10 m picture
   const b = $('vbody'); b.replaceChildren();
   const big = el('div', 'big'), im = el('img'); im.src = IMAGES + x.image; im.alt = `Radar image ${utc(x.time)}`; big.appendChild(im); b.appendChild(big);
@@ -864,8 +608,7 @@ function openEcho(x) {          // a ship not on AIS from the sea scan: its 10 m
   line(`At the centre, ${pos(x.lat, x.lon)}. ` + (x.near ? `Nearest ship on AIS: ${x.near.name || 'MMSI ' + x.near.mmsi}, ${nm(x.near.km)} away.`
                                                        : 'No ship on AIS in the image.'));
   line(x.gfw ? 'Global Fishing Watch also found it in this image, and has no AIS for it.' : 'Not yet compared with Global Fishing Watch, whose data comes about five days after the image.');
-  if (x.seen_twice) line('Another object not on AIS was within its reach in a pass less than 24 h before or after.');
-  line('Bright in both radar channels at 10 m, as a hull is. Radar does not show whose ship it is.');
+  line('Radar does not show whose ship it is.');
   const src = el('div', 'vl m');
   const a1 = el('a', null, 'Open in Copernicus Browser'); a1.href = copernicusLink(x.lat, x.lon, x.time); a1.target = '_blank'; a1.rel = 'noopener';
   const a2 = el('a', null, 'Download picture'); a2.href = IMAGES + x.image; a2.target = '_blank'; a2.rel = 'noopener';
@@ -991,7 +734,7 @@ function kolaPanel() {                  // the account: in, out again, inside, a
   const rows = (cls, list) => { const t = el('table', cls); list.forEach(([c, ...cells]) => { const tr = el('tr', c); cells.forEach((x, i) => { const td = el(c === 'h' ? 'th' : 'td', i > 1 || cls === 'acc' && i ? 'n' : null); td.append(x); tr.appendChild(td); }); t.appendChild(tr); }); return t; };
   sec.appendChild(rows('acc', [['', 'Went in', String(KOLA.in)], ['', 'Came out again', `−${KOLA.in - KOLA.not_out}`], ['t', 'Inside now, of these', String(KOLA.not_out)]]));
   sec.appendChild(el('div', 'work', `Another ${KOLA.before} came out that were there before.`));
-  const ship = x => { const d = el('span'), a = el('a', null, x.name); a.href = `kola/#${x.mmsi}`; d.append(a, ...(x.length_m ? [' ', el('span', 'len', `(${x.length_m} m)`)] : [])); return d; };
+  const ship = x => { const d = el('span'), a = el('a', null, x.name); a.href = `kola/#${x.mmsi}`; d.append(a, ...(x.length_m ? [' ', el('span', 'len', `(${x.length_m} m)`)] : []), ...(x.before ? [' ', el('span', 'len', 'there before')] : [])); return d; };
   sec.appendChild(rows('', [['h', 'UTC', 'Ship', 'In', 'Out', 'Inside'], ...KOLA.latest.map(x => ['', minute(x.t), ship(x), x.way === 'in' ? '+1' : '', x.way === 'out' ? '−1' : '', String(x.inside)])]));
   const links = el('div', 'links'), link = (t, f, h) => { const a = el('a', null, t); if (h) a.href = h; else a.onclick = f; links.appendChild(a); };
   link('Every ship', null, 'kola/');
@@ -1012,7 +755,7 @@ function render(watch, cases, verified, seen, status) {
   const fsec = el('div'); fsec.id = 'findings';
   fsec.appendChild(el('h2', null, 'Ships that didn’t match'));
   findings.forEach(c => {
-    const row = caseRow(c, 'finding'); entries.push([(c.checks?.length ? c.checks.filter(x => x.result === 'beside') : (c.satellite_checks || []).filter(x => x.verdict === 'not_found')).at(-1)?.time || lastSeen(c), row]);
+    const row = caseRow(c); entries.push([(c.checks?.length ? c.checks.filter(x => x.result === 'beside') : (c.satellite_checks || []).filter(x => x.verdict === 'not_found')).at(-1)?.time || lastSeen(c), row]);
     (c.kind === 'no_ais' ? L.marker([c.last.lat, c.last.lon], { zIndexOffset: 9000, icon: L.divIcon({ className: 'echo', iconSize: [13, 13], html: '<div class="echo-mark big"></div>' }) })
       : L.circleMarker([c.last.lat, c.last.lon], { radius: 9, color: css('alert'), weight: 1.5, fill: false, className: 'fring' })).addTo(shipsLayer)      // filled: a ship was there
       .bindTooltip(`${c.ref} · ${named(c)}`, { direction: 'top', offset: [0, -8] })
@@ -1030,9 +773,9 @@ function render(watch, cases, verified, seen, status) {
 
   const ksec = kolaPanel(); if (ksec) list.appendChild(ksec);
 
-  const lsec = el('details'), old = cases.filter(c => !isFinding(c)); lsec.id = 'log';
-  lsec.appendChild(el('summary', null, `Set aside or cleared (${old.length})`));
-  old.sort((a, b) => b.since.localeCompare(a.since)).forEach(c => lsec.appendChild(caseRow(c, 'log')));
+  const lsec = el('details'), old = cases.filter(c => c.status === 'set_aside' && ['position_unconfirmed', 'no_ais'].includes(c.kind)); lsec.id = 'log'; lsec.hidden = !old.length;
+  lsec.appendChild(el('summary', null, `Set aside (${old.length})`));
+  old.sort((a, b) => b.since.localeCompare(a.since)).forEach(c => lsec.appendChild(asideRow(c)));
   list.appendChild(lsec);
 
   const box0 = el('div'); box0.id = 'search';
@@ -1089,7 +832,7 @@ function search() {             // filter the list by name (also former names), 
   const raw = $('q').value.trim(), q = raw.toUpperCase();
   $('list').classList.toggle('searching', !!q);
   document.querySelectorAll('#list .row[data-search]').forEach(r => r.hidden = !!q && !r.dataset.search.includes(q));
-  ['findings', 'log'].forEach(id => { $(id).hidden = !!q && !$(id).querySelector('.row[data-search]:not([hidden])'); });
+  ['findings', 'log'].forEach(id => { $(id).hidden = q ? !$(id).querySelector('.row[data-search]:not([hidden])') : !$(id).querySelector('.row, .work'); });
   if (q) $('log').open = true;
   document.querySelectorAll('#findings .row:not([data-search])').forEach(r => { r.hidden = !!q; });
   Object.entries(GROUPS).forEach(([g, x]) => x.section.hidden = q ? !x.section.querySelector('.row:not([hidden])') : HIDDEN.has(g));
@@ -1110,8 +853,7 @@ function search() {             // filter the list by name (also former names), 
     away.appendChild(el('div', 'empty', `No watched ship matching "${raw}" has been off Norway in the last week.`));
 }
 
-function openLink() {           // #case=<id>, #ship=<mmsi>, or #about from another page
-  if (location.hash === '#about') { history.replaceState(null, '', location.pathname); $('about').showModal(); }
+function openLink() {           // #case=<id> or #ship=<mmsi>
   if (location.hash === '#kola' && KOLA) { openSide(); kolaView(); }
   const m = location.hash.match(/^#(case|ship)=(.+)$/);
   if (!m) return;
@@ -1245,37 +987,21 @@ const replay = (() => {
       const j = c.ais_jump?.from;
       if (j) events.push({ c, x: {}, kind: 'jump', t: new Date(j.time).getTime(), lat: j.lat, lon: j.lon,
         name: named(c), what: `last on its own track; then its AIS position jumped ${nm(c.ais_jump.km)}` });
-      (c.links || []).filter(l => l.at && l.key?.split('|')[1] === c.ref).forEach(l => {        // drawn once, from the sighting
-        const a = CASES.find(x => x.ref === l.ref), day = l.place.time.slice(0, 10);
-        events.push({ c, x: {}, kind: 'link', t: new Date(l.time).getTime(), lat: l.at.lat, lon: l.at.lon, to: [l.place.lat, l.place.lon],
-          name: nm(l.km), what: '', far: a ? named(a) : l.ref,
-          farWhat: a?.kind === 'position_unconfirmed' ? `last on its own track, ${day}` : `last AIS position, ${day}` });
-      });
     });
     ((PAST || ECHOES)?.echoes || []).filter(x => !x.ref).forEach(x => events.push({ c: { ref: `echo ${x.time} ${x.lat}` }, x, kind: 'image', ring: false,
-      echo: true, t: new Date(x.time).getTime(), lat: x.lat, lon: x.lon, name: 'Ship not on AIS', what: echoWhat(x) }));
+      echo: true, t: new Date(x.time).getTime(), lat: x.lat, lon: x.lon, name: 'Ship not on AIS' + (x.length_m ? ` (~${x.length_m} m)` : ''), what: '' }));
     missList().forEach(x => events.push({ c: { ref: `miss ${x.mmsi}` }, x, kind: 'image', ring: true, miss: true, t: new Date(x.time).getTime(), lat: x.lat, lon: x.lon,
       name: missName(x), what: 'no ship at its AIS position' }));
     events.forEach(e => { e.text = e.what ? `${e.name}: ${e.what}` : e.name; });
     events.sort((a, b) => a.t - b.t);
     events.forEach(e => {
       e.mark = L.layerGroup();
-      if (e.kind === 'link') {
-        e.shape = L.featureGroup([L.polyline([[e.lat, e.lon], e.to], { color: css('alert'), weight: 1.2, dashArray: '2 5', interactive: false }),
-                                  L.circleMarker(e.to, { radius: 6, color: css('alert'), weight: 1.5, fill: false, interactive: false })]);
-        e.label = L.marker([(e.lat + e.to[0]) / 2, (e.lon + e.to[1]) / 2], { interactive: false, icon: L.divIcon({ className: '', iconSize: [0, 0],
-          html: `<div class="tag ev" style="transform:translate(6px,-6px);color:${css('alert')}"><span class="n">${esc(e.name)}</span></div>` }) });
-        e.label2 = L.marker(e.to, { interactive: false, icon: L.divIcon({ className: '', iconSize: [0, 0],
-          html: `<div class="tag ev left" style="transform:translate(calc(-100% - 10px),-8px)"><span class="n" style="color:${css('alert')}">${esc(e.far)}</span>` +
-                `<br><span class="w">${esc(e.farWhat)}</span></div>` }) });
-      } else {
-        e.filled = e.kind === 'image' && (!e.ring || e.x.verdict === 'confirmed');                 // a ship was there; a ring: none was
-        e.shape = L.circleMarker([e.lat, e.lon], { radius: e.kind === 'jump' ? 8 : e.filled ? 5 : 11, color: css('alert'), weight: 1.5, fill: e.filled, interactive: false });
-        e.label = L.marker([e.lat, e.lon], { interactive: false, icon: L.divIcon({ className: '', iconSize: [0, 0],
-          html: `<div class="tag ev left" style="transform:translate(calc(-100% - 15px),-8px)"><span class="n" style="color:${css('alert')}">${esc(e.name)}</span>` +
-                `<br><span class="w">${esc(e.what)}</span></div>` }) });
-      }
-      e.mark.addLayer(e.shape); e.mark.addLayer(e.label); if (e.label2) e.mark.addLayer(e.label2);
+      e.filled = e.kind === 'image' && (!e.ring || e.x.verdict === 'confirmed');                 // a ship was there; a ring: none was
+      e.shape = L.circleMarker([e.lat, e.lon], { radius: e.kind === 'jump' ? 8 : e.filled ? 5 : 11, color: css('alert'), weight: 1.5, fill: e.filled, interactive: false });
+      e.label = L.marker([e.lat, e.lon], { interactive: false, icon: L.divIcon({ className: '', iconSize: [0, 0],
+        html: `<div class="tag ev left" style="transform:translate(calc(-100% - 15px),-8px)"><span class="n" style="color:${css('alert')}">${esc(e.name)}</span>` +
+              `<br><span class="w">${esc(e.what)}</span></div>` }) });
+      e.mark.addLayer(e.shape); e.mark.addLayer(e.label);
       if (e.x.bbox) { const [x0, y0, x1, y1] = e.x.bbox;          // the area the picture shows
         e.box = L.rectangle([[y0, x0], [y1, x1]], { color: css('alert'), weight: 1, dashArray: '3 4', fill: false, interactive: false }); e.mark.addLayer(e.box); }
       e.on = false; e.op = '';
@@ -1322,10 +1048,10 @@ const replay = (() => {
         e.op = key;
         e.shape.setStyle({ opacity: k.shape, fillOpacity: .9 * k.shape });
         e.box?.setStyle({ opacity: k.box });
-        [e.label, e.label2].forEach(m => { const d = m?.getElement();
+        [e.label].forEach(m => { const d = m?.getElement();
           if (d) { d.querySelector('.n').style.opacity = k.name; const w = d.querySelector('.w'); if (w) w.style.opacity = k.what; } });
       }
-      if (e.kind !== 'link') fresh.push([L.latLng(e.lat, e.lon), k.fresh]);
+      fresh.push([L.latLng(e.lat, e.lon), k.fresh]);
     });
     ships.forEach(x => {
       const parts = HIDDEN.has(x.g) ? null : trailTo(x.pts, now);
@@ -1344,10 +1070,9 @@ const replay = (() => {
       x.named = o;
     });
     // names that show: newest events first, then ships tied to a finding, then ships named near an event; circles are taken
-    const named_ = [], rings = events.filter(e => e.on).map(e => e.kind === 'link' ? [...e.to, 6] : [e.lat, e.lon, e.kind === 'jump' ? 8 : 11]);
+    const named_ = [], rings = events.filter(e => e.on).map(e => [e.lat, e.lon, e.kind === 'jump' ? 8 : 11]);
     events.filter(e => e.on && e.k.name > 0).sort((a, b) => b.t - a.t).forEach(e => {
-      named_.push({ m: e.label, gap: e.kind === 'link' ? 6 : 15, order: e.kind === 'link' ? PLACES : ['left', 'right', 'above', 'below'] });
-      if (e.label2) named_.push({ m: e.label2, gap: 10, order: ['left', 'right', 'above', 'below'] });
+      named_.push({ m: e.label, gap: 15, order: ['left', 'right', 'above', 'below'] });
     });
     ships.filter(x => x.named && x.tied).concat(ships.filter(x => x.named && !x.tied)).forEach(x => named_.push({ m: x.label, gap: 8 }));
     const cards = events.filter(e => e.on && e.x.image && now < e.t + HOLD).slice(-2).reverse();     // the newest two pictures
@@ -1525,10 +1250,7 @@ Promise.all([getJSON('watch.json'), getJSON('cases.json'), getJSON('layers.json'
                              { threshold: .4 }).observe(map.getContainer());
 }).catch(() => { $('list').innerHTML = '<div class="empty">Could not load ship data.</div>'; });
 
-document.querySelector('nav a[href$="#about"]').onclick = e => { e.preventDefault(); $('about').showModal(); };
 $('viewer').addEventListener('click', e => { if (e.target === $('viewer')) $('viewer').close(); });
-$('about').addEventListener('click', e => { if (e.target === $('about')) $('about').close(); });   // click outside closes
 </script>
-<div id="print"></div>
 </body>
 </html>

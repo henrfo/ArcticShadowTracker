@@ -18,7 +18,7 @@ from src import infra_watch, infrastructure
 CASES_PATH = Path(__file__).parent.parent / 'data' / 'cases.json'
 LOST_AFTER_DAYS = 7
 RULES_VERSION = 6         # raise by one whenever a rule or threshold that opens or ends an entry changes, and add the
-                          # change to 'Rule versions' in web/methodology.html
+                          # change to 'Rule versions' in RULES.md
 
 
 def load() -> list:

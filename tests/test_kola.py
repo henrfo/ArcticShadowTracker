@@ -94,16 +94,37 @@ def test_a_ship_seen_off_the_russian_coast_is_never_called_not_on_ais():
 
 def test_the_menu_is_the_same_on_every_page_with_the_page_you_are_on_marked():
     import re
-    import pages, ships
+    import pages
     from src import menu
-    front, method = (ROOT / 'web/index.html').read_text(), (ROOT / 'web/methodology.html').read_text()
-    ship, kola_ = ships.shell('X', ''), ships.shell('X', '', 'Kola')
-    finding = (ROOT / 'scripts/pages.py').read_text()
-    assert menu.nav('Map') in front and menu.nav('Method') in method and menu.nav('Ships', '../') in ship and menu.nav('Kola', '../') in kola_ and '{menu.top()}' in finding
-    assert all(t.count('<nav>') == 1 and menu.CSS in t for t in (front, method, ship, kola_)) and menu.CSS in pages.STYLE
+    front, about, kola_ = (ROOT / 'web/index.html').read_text(), (ROOT / 'web/about.html').read_text(), kola_page.shell('X', '')
+    one = pages.page(dict(FOUND))
+    assert menu.nav('Map') in front and menu.nav('About') in about and menu.nav('Kola', '../') in kola_ and menu.nav('', '../') in one
+    assert all(t.count('<nav>') == 1 and menu.CSS in t for t in (front, about, kola_, one))
     names = [re.sub('<[^>]+>', ' ', menu.nav(*x)).split() for x in (('Map',), ('Kola', '../'), ('', '../'))]
-    assert names[0] == names[1] == names[2] == ['Map', 'Kola', 'Ships', 'Method', 'About']
+    assert names[0] == names[1] == names[2] == ['Map', 'Kola', 'About']
     assert [menu.nav(x).count('aria-current') for x in ('Map', 'Kola', '')] == [1, 1, 0]
+
+
+CHECK = lambda t, verdict, **k: {'time': t, 'verdict': verdict, 'ais': {'lat': 71.5, 'lon': 33.6}, 'image': f'{t[:10]}.png', **k}
+FOUND = {'kind': 'position_unconfirmed', 'status': 'seen', 'mmsi': '1', 'name': 'A SHIP', 'country': 'Panama', 'length_m': 200, 'ship_type': 'Tanker', 'since': '2026-12-27T04:21:19Z',
+         'satellite_checks': [CHECK('2026-12-27T04:21:19Z', 'not_found', controls={'v': 2, 'ships': 3, 'found': 2})]}
+
+
+def test_a_ship_page_says_what_was_seen_and_nothing_else():
+    import re
+    import pages, ships
+    t = pages.page(dict(FOUND))
+    words = re.sub('<[^>]+>', ' ', t.split('<main>')[1])
+    assert 'No ship at its AIS position in 1 satellite image, 2026-12-27.' in words and 'Other ships found: 2 of 3.' in words and len(words.split()) < 110
+    day = lambda n, v: CHECK(f'2026-12-{n:02d}T04:00:00Z', v)
+    row = [day(18, 'confirmed'), day(19, 'confirmed'), day(20, 'not_found'), day(21, 'unclear'), day(22, 'confirmed'), day(23, 'confirmed')]
+    assert [c['time'][8:10] for c in ships.shown(row)] == ['19', '20', '22'] and ships.shown(row[:2]) == []
+
+
+def test_the_public_text_stays_short():
+    import re
+    about = (ROOT / 'web/about.html').read_text().split('<main>')[1].split('<h2>Data')[0]
+    assert len(re.sub('<[^>]+>', ' ', about).split()) <= 260
 
 
 def test_the_line_follows_the_border():
@@ -119,7 +140,7 @@ def test_a_ship_to_the_varanger_fjord_is_not_on_its_way_in():
 def test_not_being_heard_is_never_a_mark_and_only_makes_the_time_less_exact():
     e = {'t': '2026-12-17T07:00:00Z', 'heard_before': '2026-12-10T07:00:00Z', 'silent_h': 168.0}
     assert kola.marks({'looks': [], 'in': e, 'out': None}) == []
-    assert kola_page.crossed(e) == 'by 2026-12-17 07:00' and kola_page.crossed({'t': e['t']}) == '2026-12-17 07:00' and kola_page.crossed(None) == ''
+    assert kola_page.crossed(e) == 'by 17 Dec 07:00' and kola_page.crossed({'t': e['t']}) == '17 Dec 07:00' and kola_page.crossed(None) == ''
 
 
 def test_a_list_is_named_for_what_it_is():
@@ -136,7 +157,7 @@ def test_a_message_without_the_imo_number_does_not_take_a_ship_off_the_list():
 
 
 def test_no_page_calls_a_ship_shadow_fleet_for_its_flag():
-    for f in ('web/index.html', 'scripts/ships.py', 'scripts/kola_page.py', 'scripts/notify.py', 'web/methodology.html'):
+    for f in ('web/index.html', 'scripts/ships.py', 'scripts/pages.py', 'scripts/kola_page.py', 'scripts/notify.py', 'web/about.html', 'RULES.md'):
         t = (ROOT / f).read_text().lower()
         assert 'shadow-flag' not in t and 'used by the shadow fleet' not in t and 'shadow-fleet flag' not in t and 'may have kept' not in t, f
 
@@ -166,4 +187,4 @@ def test_the_statement_has_every_trip_and_ends_at_the_number_inside():
     rows = [v('a', None, '2026-12-17T00:00:00Z'), v('b', '2026-12-16T10:00:00Z', '2026-12-20T10:00:00Z'), v('c', '2026-12-18T00:00:00Z', None),
             v('d', '2026-12-19T00:00:00Z', '2026-12-19T06:00:00Z')]
     s = kola_page.statement(rows, kola.account(rows)['not_out'])
-    assert [(x['mmsi'], x['way'], x['inside']) for x in s] == [('b', 'in', 1), ('a', 'out', 1), ('c', 'in', 2), ('d', 'in', 3), ('d', 'out', 2), ('b', 'out', 1)]
+    assert [(x['mmsi'], x['way'], x['inside']) for x in s] == [('b', 'in', 1), ('a', 'out', 1), ('c', 'in', 2), ('d', 'in', 3), ('d', 'out', 2), ('b', 'out', 1)] and [x['mmsi'] for x in s if x.get('before')] == ['a']

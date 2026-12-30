@@ -79,10 +79,10 @@ jobs:
           cp data/radio.json site/ 2>/dev/null || echo "no radio state yet"     # read back next run (src/radio.py), not committed
           python scripts/scan.py --echoes site/echoes.json || echo "no sea scan for the page"
           python scripts/replay.py site/replay.json || echo "no longer replay: the page shows its 7 days"
-          cp web/methodology.html site/
+          cp web/about.html site/
           python scripts/export.py site       # the downloads, and cases.json without the AIS gaps radar has not confirmed
           python scripts/pages.py site        # a page per finding, link-preview images, feed.xml
-          python scripts/ships.py site || echo "::warning::no ship pages"        # a page per watched ship; scripts/alarm.py notices
+          python scripts/ships.py site || echo "::warning::no ship pages"        # a page per ship radar did not find; scripts/alarm.py notices
           python scripts/kola_page.py site || echo "::warning::no Kola page"     # in and out past the border line; after the ship pages, which it links to
 
       - name: Deploy to GitHub Pages
