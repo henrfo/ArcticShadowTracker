@@ -67,9 +67,9 @@ def test_the_account_adds_up():
     lines = (kola.passages('1', sail((0, 29), (3, 33), (60, 33), (63, 29)))             # in, and out again
              + kola.passages('2', sail((0, 33), (3, 29)))                                 # was there before
              + kola.passages('3', sail((0, 29), (3, 33)))                                 # in, not out
-             + kola.passages('4', sail((0, 29), (3, 33), (8, 33), (11, 29), (20, 29), (23, 33))))      # turned round, then in
+             + kola.passages('4', sail((0, 29), (3, 33), (8, 33), (11, 29), (20, 29), (23, 33))))      # in and out in hours, then in
     a = kola.account(lines)
-    assert (a['in'], a['out'], a['turned'], a['before'], [v['mmsi'] for v in a['not_out']]) == (3, 2, 1, 1, ['3', '4'])
+    assert (a['in'], a['out'], a['before'], [v['mmsi'] for v in a['not_out']]) == (4, 3, 1, ['3', '4'])
     assert a['in'] - len(a['not_out']) == a['out'] - a['before'] and abs(a['crossings'][0][2] - 72) < .01
 
 
@@ -161,9 +161,9 @@ def test_closing_the_left_panel_does_not_touch_the_phone_layout():
     assert css.count('main.collapsed {') == 1 and '@media (min-width:801px) { main.collapsed {' in css
 
 
-def test_the_statement_ends_at_the_number_inside_and_leaves_out_ships_that_turned_round():
+def test_the_statement_has_every_trip_and_ends_at_the_number_inside():
     v = lambda m, i, o: {'mmsi': m, 'name': m, 'length_m': 200, 'in': i and {'t': i}, 'out': o and {'t': o}}
     rows = [v('a', None, '2026-12-17T00:00:00Z'), v('b', '2026-12-16T10:00:00Z', '2026-12-20T10:00:00Z'), v('c', '2026-12-18T00:00:00Z', None),
             v('d', '2026-12-19T00:00:00Z', '2026-12-19T06:00:00Z')]
     s = kola_page.statement(rows, kola.account(rows)['not_out'])
-    assert [(x['mmsi'], x['way'], x['inside']) for x in s] == [('b', 'in', 1), ('a', 'out', 1), ('c', 'in', 2), ('b', 'out', 1)]
+    assert [(x['mmsi'], x['way'], x['inside']) for x in s] == [('b', 'in', 1), ('a', 'out', 1), ('c', 'in', 2), ('d', 'in', 3), ('d', 'out', 2), ('b', 'out', 1)]

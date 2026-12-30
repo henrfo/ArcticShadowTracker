@@ -73,11 +73,9 @@ def record(v: dict) -> dict:
 
 
 def statement(lines: list, not_out: list) -> list:
-    """Every ship in or out, oldest first, with how many of those that went in are inside after it: [{'t', 'way', 'inside', ...}]. Ships that
-    turned round at the line are left out, as in kola.account()."""
-    turned = [v for v in lines if v['in'] and v['out'] and when(v['out']['t']) - when(v['in']['t']) < timedelta(hours=kola.TURN_H)]
+    """Every ship in or out, oldest first, with how many of those that went in are inside after it: [{'t', 'way', 'inside', ...}]."""
     n, out = 0, []
-    for t, way, v in sorted(((v[k]['t'], k, v) for v in lines if v not in turned for k in ('in', 'out') if v[k]), key=lambda x: x[0]):
+    for t, way, v in sorted(((v[k]['t'], k, v) for v in lines for k in ('in', 'out') if v[k]), key=lambda x: x[0]):
         n += 1 if way == 'in' else -1 if v['in'] else 0
         out.append({'t': t, 'way': way, 'inside': n, 'name': v['name'] or f"MMSI {v['mmsi']}", 'mmsi': v['mmsi'], 'length_m': v['length_m']})
     assert n == len(not_out)
@@ -202,7 +200,7 @@ def main() -> int:
          f"<div class=\"sum\"><div><b>{acc['in']}</b>in</div>"
          f"<div><b>{acc['out']}</b>out: {acc['out'] - acc['before']} that came in, {acc['before']} that were there before {day(kola.iso(kola.START))}</div>"
          f"<div><b>{len(acc['not_out'])}</b>inside now, of those that went in</div><div><b>{there} of {len(answers)}</b>times satellite radar found the ship where its AIS said it was</div></div>",
-         chart, f"<p class=\"note\">Balance since {day(kola.iso(kola.START))}: {signed(acc['in'] - acc['out'])}, in minus out. {acc['turned']} times a ship was out again within {kola.TURN_H} hours. Those are in the list, but not in the numbers above. {tested}"
+         chart, f"<p class=\"note\">Balance since {day(kola.iso(kola.START))}: {signed(acc['in'] - acc['out'])}, in minus out. {tested}"
          + (f" {waiting} ship{'s' if waiting > 1 else ''} on radar but not on AIS wait{'' if waiting > 1 else 's'} for Global Fishing Watch's answer and {'are' if waiting > 1 else 'is'} not shown." if waiting else '') + '</p>']
     if ins:
         b.append(f"<h2>Where the {len(acc['not_out'])} inside were last heard</h2><div class=\"where\">" + ''.join(
@@ -240,7 +238,7 @@ def main() -> int:
              f'<script>{SORT}if(location.hash){{q.value=decodeURIComponent(location.hash.slice(1));q.oninput()}}</script>')
     (out / 'index.html').write_text(shell('Kola, in and out', ''.join(b), 'Kola'), encoding='utf-8')
     (out / 'marks.json').write_text(json.dumps({'updated': state['updated'], 'days': MAP_DAYS, 'since': kola.iso(kola.START), 'line': [[y, round(kola.line(y), 3)] for y in (70.42, 70.773, 71.104, 71.599, 71.928, 72.419, 72.744, 73.069, 73.384, 73.686)], 'inside_nm': WEST_NM, 'answers': len(answers), 'there': there,
-                                                **{k: acc[k] for k in ('in', 'out', 'before', 'turned')}, 'crossings': [[t, way, lat, round(kola.line(lat), 3)] for t, way, lat in acc['crossings']], 'not_out': len(acc['not_out']), 'bars': chart, 'latest': statement(lines, acc['not_out'])[:-7:-1],
+                                                **{k: acc[k] for k in ('in', 'out', 'before')}, 'crossings': [[t, way, lat, round(kola.line(lat), 3)] for t, way, lat in acc['crossings']], 'not_out': len(acc['not_out']), 'bars': chart, 'latest': statement(lines, acc['not_out'])[:-7:-1],
                                                 'inside': {'to': ins['to'] + ':00Z', 'where': there_now, 'calls': calls} if ins else None,
                                                 'coast': [{**{k: x for k, x in m.items() if k != 't'}, 'time': m['t']} for m in coast],
                                                 'unknown': [{**{k: x for k, x in m.items() if k != 't'}, 'time': m['t']} for m in strangers],

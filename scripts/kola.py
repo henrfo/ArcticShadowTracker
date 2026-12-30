@@ -60,7 +60,6 @@ INSIDE, WEST, EAST, SOUTH, NORTH = 1.5, 1.0, 0.5, 69.5, 74.5
 NEAR = [[28, SOUTH], [37, SOUTH], [37, NORTH], [28, NORTH], [28, SOUTH]]      # ships heard here are looked at
 LOOK = (69, 74.5, 14, 37)                                 # radar checks inside this: south, north, west, east
 SILENT_H = 12
-TURN_H = 24                                               # out again this soon: it turned round at the line (gas tankers waiting for orders do)
 AROUND = timedelta(days=3)                                # radar checks this long before and after a passage
 DONE = timedelta(days=4)                                  # a line is finished this long after its last radar check could be
 LATE = timedelta(days=2)                                  # messages from satellites can reach the feed late
@@ -390,13 +389,11 @@ def run() -> int:
 
 
 def account(all_lines: list) -> dict:
-    """Ships in, ships out, and those that went in and have not come out again. A ship that is out again within TURN_H hours only turned
-    round at the line: counted apart, in neither. in = out again + not out; out = out again + there before the list began."""
-    turned = [v for v in all_lines if v['in'] and v['out'] and parse(v['out']['t']) - parse(v['in']['t']) < timedelta(hours=TURN_H)]
-    rest = [v for v in all_lines if v not in turned]
-    crossings = sorted([(v[k]['t'], 1 if k == 'in' else -1, v[k].get('lat', 72)) for v in rest for k in ('in', 'out') if v[k]])
-    return {'in': sum(c[1] == 1 for c in crossings), 'out': sum(c[1] == -1 for c in crossings), 'turned': len(turned),
-            'not_out': [v for v in rest if v['in'] and not v['out']], 'before': sum(not v['in'] for v in rest), 'crossings': crossings}
+    """Every time a ship went in or out, however short the stay, and those that went in and have not come out again.
+    in = out again + not out; out = out again + there before the list began."""
+    crossings = sorted([(v[k]['t'], 1 if k == 'in' else -1, v[k].get('lat', 72)) for v in all_lines for k in ('in', 'out') if v[k]])
+    return {'in': sum(c[1] == 1 for c in crossings), 'out': sum(c[1] == -1 for c in crossings), 'not_out': [v for v in all_lines if v['in'] and not v['out']],
+            'before': sum(not v['in'] for v in all_lines), 'crossings': crossings}
 
 
 def marks(v: dict) -> list:
