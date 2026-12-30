@@ -5,7 +5,7 @@
     data/archive/<year>/<date>.json      one file per UTC day, written once (scripts/archive.py)
     data/checks.json                     every radar position check waiting for its day's file, failed ones too
 
-Norwegian military and police ships are never written here. What the fields mean: data/archive/README.md.
+What the fields mean: data/archive/README.md.
 """
 
 import json
@@ -23,8 +23,8 @@ KEPT = ('name', 'imo', 'ship_type', 'length_m', 'watch')      # the flag follows
 CHECK_FIELDS = ('time', 'ais', 'verdict', 'km', 'scene', 'sea', 'controls', 'image')
 
 
-def left_out(ship: dict) -> bool:
-    """Norwegian military or police."""
+def norwegian_state(ship: dict) -> bool:
+    """Norwegian military or police: not cargo ships, so not in the Kola list (scripts/kola.py)."""
     return ship.get('watch') == 'norway_state' or (str(ship.get('mmsi'))[:3] in NORWAY_PREFIXES
                                                    and ship.get('ship_type') in STATE_NAMES)
 
@@ -75,8 +75,7 @@ def note_ships(ships: list) -> None:
     reg = load(SHIPS, {})
     before = json.dumps(reg, sort_keys=True)
     for s in ships:
-        if not left_out(s):
-            note_ship(reg, s, s['last']['time'][:10])
+        note_ship(reg, s, s['last']['time'][:10])
     if json.dumps(reg, sort_keys=True) != before:
         save_ships(reg)
 
@@ -88,8 +87,6 @@ def save_ships(reg: dict) -> None:
 
 def note_check(ship: dict, result: dict) -> None:
     """One radar position check, whatever came of it. The same image tried again replaces the earlier try."""
-    if left_out(ship):
-        return
     rows = load(CHECKS, [])
     row = {'mmsi': str(ship['mmsi']), 'name': ship.get('name'), **{k: result[k] for k in CHECK_FIELDS if k in result}}
     if 'controls' in row:

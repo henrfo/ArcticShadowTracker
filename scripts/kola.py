@@ -117,7 +117,7 @@ def counted(m: str, name: str, kind: int, length, imo, said: list) -> bool:
     if len(m) != 9 or m[0] not in '234567' or 'BUOY' in name or 'BOUY' in name:
         return False
     if m[:3] in NORWAY_PREFIXES and (name.startswith('KV ') or any((r['type'] or 0) in STATE_TYPES for r in said)
-                                     or archive.left_out({'mmsi': m, 'ship_type': get_ship_type(kind)})):
+                                     or archive.norwegian_state({'mmsi': m, 'ship_type': get_ship_type(kind)})):
         return False
     if 70 <= kind <= 89:
         return length >= 50 if length else m[:3] not in NORWAY_PREFIXES

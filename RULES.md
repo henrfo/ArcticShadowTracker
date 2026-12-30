@@ -28,7 +28,7 @@ the first 17, they had also seen all 17, and had AIS for 4. In the area east of 
 is shown only after they have answered: they had AIS for 9 of the first 11 there.
 
 **Replay**: up to 30 days, from 16 December 2026 when the archive of AIS begins. Older than 7 days it shows one position
-an hour, and no Norwegian military or police ships. Ships whose AIS positions are impossible are left out.
+an hour, and Norwegian military and police ships are in it from 31 December 2026. Ships whose AIS positions are impossible are left out.
 
 **Ship pages**: one per ship that radar did not find at its AIS position, unless it has a finding, with the pictures.
 
@@ -42,7 +42,7 @@ before to three days after is checked in the same way as for a finding. On the m
 in an image where it found at least two in three of the other ships checked; and ships on radar that are not on AIS, here or at Global
 Fishing Watch. In the list also: positions no ship could sail between. Not being heard is not marked. When a ship crossed the line between two
 positions more than 12 hours apart, the list says "by" and gives the later one. One image
-without the ship is enough for the map, but not for a finding. Not in the list: Norwegian military and police ships. From 11
+without the ship is enough for the map, but not for a finding. Norwegian military and police ships are not cargo ships, and not in the list. From 11
 January 2027 the list is compared with Global Fishing Watch's for 30 December to 5 January; the aim, set before that week, is that at
 least 95% of their passages are in it. The result is published whatever it is.
 
@@ -114,7 +114,7 @@ sanctions fields). Contains modified Copernicus Sentinel data from 2026 on.
 for good, written three days after the day ends. It holds the hourly AIS position and every silence of more than an hour
 of each sanctioned, shadow-fleet, Russian and Chinese ship, every radar check whatever its result, and how much was
 checked. A separate file lists each name and IMO number those ships have used, with dates. Norwegian military and police
-ships are not in it.
+ships are in it from 31 December 2026.
 
 ## Rule versions
 

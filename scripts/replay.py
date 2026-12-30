@@ -2,7 +2,7 @@
 """
 What the page's replay shows from before the 7 days of tracks in watch.json, from the archive: every watched ship's position
 each hour, and every ship radar saw that is not on AIS, up to DAYS days back. The archive's AIS begins 2026-12-16, so the
-replay grows by a day each day until it is DAYS long. Norwegian military and police ships are not in the archive.
+replay grows by a day each day until it is DAYS long.
 
     python scripts/replay.py site/replay.json
 """

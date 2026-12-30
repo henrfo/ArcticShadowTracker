@@ -188,3 +188,18 @@ def test_the_statement_has_every_trip_and_ends_at_the_number_inside():
             v('d', '2026-12-19T00:00:00Z', '2026-12-19T06:00:00Z')]
     s = kola_page.statement(rows, kola.account(rows)['not_out'])
     assert [(x['mmsi'], x['way'], x['inside']) for x in s] == [('b', 'in', 1), ('a', 'out', 1), ('c', 'in', 2), ('d', 'in', 3), ('d', 'out', 2), ('b', 'out', 1)] and [x['mmsi'] for x in s if x.get('before')] == ['a']
+
+
+def test_every_ship_on_ais_goes_in_the_archive():
+    import tempfile
+    from pathlib import Path
+    from src import archive
+    keep = archive.ARCHIVE, archive.SHIPS
+    with tempfile.TemporaryDirectory() as d:
+        archive.ARCHIVE, archive.SHIPS = Path(d), Path(d) / 'ships.json'
+        try:
+            archive.note_ships([{'mmsi': '257000001', 'name': 'A', 'watch': 'norway_state', 'country': 'Norway', 'last': {'time': '2026-12-31T10:00:00Z'}},
+                                {'mmsi': '273000001', 'name': 'B', 'watch': 'russia', 'country': 'Russia', 'last': {'time': '2026-12-31T10:00:00Z'}}])
+            assert set(archive.load(archive.SHIPS, {})) == {'257000001', '273000001'}
+        finally:
+            archive.ARCHIVE, archive.SHIPS = keep

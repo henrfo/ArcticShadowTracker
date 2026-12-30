@@ -103,6 +103,7 @@
   .echo-mark { width:9px; height:9px; box-sizing:border-box; border:1.5px solid var(--alert); background:var(--alert); transform:rotate(45deg); opacity:.85; }      /* filled: a ship was there */
   .echo-mark.big { width:13px; height:13px; } .lines .tag { white-space:pre; line-height:1.35; }
   .gate-tag { width:max-content; background:rgba(18,19,20,.82); border-radius:4px; padding:2px 7px; font-size:12.5px; color:var(--muted); white-space:nowrap; font-variant-numeric:tabular-nums; cursor:pointer; }
+  .far .leaflet-marker-icon .coast-mark { width:3.5px; height:3.5px; margin:2px; } .far .leaflet-marker-icon .quay-mark { width:6px; height:6px; margin:1.5px; border-width:1px; }
   .gate-tag.at { transform:translate(-50%,-50%); font-size:12px; } .coast-mark { width:8px; height:8px; background:var(--kola); transform:rotate(45deg); } .quay-mark { width:9px; height:9px; box-sizing:border-box; border:1.5px solid var(--kola); background:#17181a; }
   .gate-tag b { color:var(--fg); font-weight:600; font-size:14px; } .gate-tag.w { transform:translate(calc(-100% - 5px),-100%); } .gate-tag.e { transform:translate(5px,-100%); }
   #kola { scroll-margin-top:62px; } #kola .work { margin:2px 0 8px; padding:0; } #kola .links { display:flex; gap:18px; font-size:13px; margin-top:10px; } #kola .links a { color:var(--fg); cursor:pointer; }
@@ -673,6 +674,10 @@ function gateTags(i, o, layer) {       // the account at the line: out on its we
 const WATERS = { coast: [70.95, 38.2], fjord: [68.55, 32.6], white_sea: [65.9, 38.2], pechora: [69.6, 52.5], east: [71.5, 66] };       // where the count of each stretch is written
 let GATE = [];                          // the two numbers on the map
 const setGate = (i, o) => GATE.forEach((m, k) => { const b = m.getElement()?.querySelector('b'); if (b) b.textContent = k ? i : o; });
+const FAINT = .35;                       // Kola ships stay on the map, faint; for a day after each was seen they are brighter
+const farOut = () => map.getContainer().classList.toggle('far', map.getZoom() < 6);        // from far away the marks are small, so that they do not run together
+map.on('zoomend', farOut); farOut();
+const kolaSeen = (t, now) => now < t ? 0 : FAINT + (.95 - FAINT) * Math.max(0, 1 - (now - t) / 864e5);
 function drawKola() {
   if (!LAYERS_CONTROL || !KOLA?.line) return;
   const layer = L.layerGroup(), pics = L.layerGroup(), list = missList();
@@ -694,13 +699,13 @@ function drawKola() {
     STATIC_LABELS.push({ m: tag(at, `~${x.length_m} m ${missDay(x)}`, css('alert'), -8, 'stag').addTo(layer), gap: 9 }); STATIC_RINGS.push([...at, 6]);
   });
   // inside: ships radar saw along the coast, quays called at, and how many of the ships not out again were last heard where
-  (KOLA.coast || []).forEach(x => L.marker([x.lat, x.lon], { zIndexOffset: -500, icon: L.divIcon({ className: 'echo', iconSize: [8, 8], html: '<div class="coast-mark"></div>' }) })
+  (KOLA.coast || []).forEach(x => L.marker([x.lat, x.lon], { zIndexOffset: -500, opacity: kolaSeen(new Date(x.time), UPDATED), riseOnHover: true, icon: L.divIcon({ className: 'echo', iconSize: [8, 8], html: '<div class="coast-mark"></div>' }) })
     .bindTooltip(`<b>Ship (~${x.length_m} m)</b><br>Satellite radar ${esc(utc(x.time))}` + (x.heard?.length ? `<br>AIS heard near it: ${esc(x.heard.join(', '))}` : ''), { direction: 'top', offset: [0, -5] })
     .on('click', () => openCoast(x)).addTo(layer));
   const quays = [];
   (KOLA.inside?.calls || []).forEach(c => { const q = quays.find(q => missNear(q[0], c)); q ? q.push(c) : quays.push([c]); });
-  quays.forEach(q => L.marker([q[0].lat, q[0].lon], { icon: L.divIcon({ className: 'echo', iconSize: [9, 9], html: '<div class="quay-mark"></div>' }) })
-    .bindTooltip(`<b>${esc(q[0].port)}</b><br>` + q.map(c => `${esc(missName(c))}, ${missDay({ time: c.from + 'Z' })}${c.to ? ' to ' + missDay({ time: c.to + 'Z' }) : ''}`).join('<br>'), { direction: 'top', offset: [0, -6] }).addTo(layer));
+  quays.forEach(q => L.marker([q[0].lat, q[0].lon], { opacity: .6, icon: L.divIcon({ className: 'echo', iconSize: [9, 9], html: '<div class="quay-mark"></div>' }) })
+    .bindTooltip(`<b>In port: ${esc(q[0].port)}</b><br>` + q.map(c => `${esc(missName(c))}, ${missDay({ time: c.from + 'Z' })}${c.to ? ' to ' + missDay({ time: c.to + 'Z' }) : ''}`).join('<br>'), { direction: 'top', offset: [0, -6] }).addTo(layer));
   (KOLA.inside?.where || []).filter(w => WATERS[w.area]).forEach(w => {
     const ships = w.ships.map(s => `${esc(missName(s))}, ${missDay({ time: s.t })}`).join('<br>');
     L.marker(WATERS[w.area], { zIndexOffset: 9400, icon: L.divIcon({ className: 'gate', iconSize: [0, 0], html: `<div class="gate-tag at"><b>${w.ships.length}</b> last heard ${w.area === 'coast' || w.area === 'east' ? esc(w.label) : 'in the ' + esc(w.label)}</div>` }) })
@@ -889,7 +894,7 @@ function legend(groups) {        // the map key; click a category to show or hid
   box.appendChild(key);
   const rp = el('button', 'rp', `Replay the last ${replay.days()} days`); rp.title = 'Space starts and pauses it'; rp.onclick = () => replay.start(); box.appendChild(rp);
   const mk = el('div', 'key marks');
-  mk.innerHTML = '<span><i class="miss-mark"></i>On AIS here, no ship on satellite radar</span><span><i class="echo-mark"></i>Ship on satellite radar, not on AIS</span><span><i class="coast-mark"></i>Ship on satellite radar, Russian coast</span><span><i class="quay-mark"></i>Port call (AIS)</span>';
+  mk.innerHTML = '<span><i class="miss-mark"></i>On AIS here, no ship on satellite radar</span><span><i class="echo-mark"></i>Ship on satellite radar, not on AIS</span><span><i class="coast-mark"></i>Ship on satellite radar, Russian coast</span><span><i class="quay-mark"></i>Ship in port (AIS)</span>';
   box.insertBefore(mk, key);
   setTracks(tracksOn());
   L.DomEvent.disableClickPropagation(box);
@@ -977,7 +982,9 @@ const replay = (() => {
     });
     crossed = (KOLA?.line ? KOLA.crossings : []).map(([t, way, lat, lon]) => ({ t: new Date(t).getTime(), way, on: false,
       line: L.polyline([[lat, lon], [lat, lon + way * 1.3]], { color: css('alert'), weight: 2.5, interactive: false }) })).filter(c => c.t >= t0);
-    coast = (KOLA?.coast || []).map(x => ({ t: new Date(x.time).getTime(), on: false, dot: L.circleMarker([x.lat, x.lon], { radius: 4, stroke: false, fillColor: css('kola'), interactive: false }) })).filter(c => c.t >= t0);
+    const kolaMark = (x, t, cls) => ({ t: new Date(t).getTime(), on: false, dot: L.marker([x.lat, x.lon], { interactive: false, zIndexOffset: -500, icon: L.divIcon({ className: 'kola-mark', iconSize: [8, 8], html: `<div class="${cls}"></div>` }) }) });
+    const ports = {}; (KOLA?.inside?.calls || []).forEach(c => { const k = `${c.lat.toFixed(2)} ${c.lon.toFixed(2)}`; if (!ports[k] || c.from < ports[k].from) ports[k] = c; });
+    coast = [...(KOLA?.coast || []).map(x => kolaMark(x, x.time, 'coast-mark')), ...Object.values(ports).map(c => kolaMark(c, c.from + 'Z', 'quay-mark'))];
     events = [];
     CASES.filter(isFinding).forEach(c => {
       (c.satellite_checks || []).forEach(x => events.push({ c, x, kind: 'image', ring: true, t: new Date(x.time).getTime(), lat: x.ais.lat, lon: x.ais.lon,
@@ -1033,9 +1040,9 @@ const replay = (() => {
         if (k) { if (!c.on) { c.line.addTo(layer); c.on = true; } c.line.setStyle({ opacity: k }); } else if (c.on) { layer.removeLayer(c.line); c.on = false; }
       });
       setGate(i, o);
-      coast.forEach(c => {                    // a ship radar saw off the Russian coast: there when it was seen, then fading out
-        const age = now - c.t, k = age >= 0 && age < FADE ? 1 - age / FADE : 0;
-        if (k) { if (!c.on) { c.dot.addTo(layer); c.on = true; } c.dot.setStyle({ fillOpacity: .9 * k }); } else if (c.on) { layer.removeLayer(c.dot); c.on = false; }
+      coast.forEach(c => {                    // a ship on the Russian side: there from when it was seen, then faint
+        const k = kolaSeen(c.t, now);
+        if (k) { if (!c.on) { c.dot.addTo(layer); c.on = true; } if (k !== c.k) { c.dot.setOpacity(k); c.k = k; } } else if (c.on) { layer.removeLayer(c.dot); c.on = false; }
       });
     }
     events.forEach(e => {

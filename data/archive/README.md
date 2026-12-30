@@ -1,7 +1,7 @@
 # Archive
 
 What the site keeps for good. Everything here is written by the scheduled jobs; nothing is edited by hand.
-Norwegian military and police ships are left out.
+Norwegian military and police ships are in it from 31 December 2026.
 
 ## `<year>/<date>.json`: one file per UTC day
 
