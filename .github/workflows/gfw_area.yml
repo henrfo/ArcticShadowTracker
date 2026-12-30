@@ -32,7 +32,7 @@ jobs:
           HOURS: ${{ inputs.hours }}
           AREA: ${{ inputs.area }}
         run: |
-          if [ -n "$AREA" ]; then python scripts/gfw_hours.py --area "$AREA" --start "$START" --end "$END" --out gfw_area.json
+          if [ -n "$AREA" ]; then python scripts/gfw_positions.py --area "$AREA" --start "$START" --end "$END" --out gfw_area.json
           elif [ -n "$HOURS" ]; then python scripts/gfw_where.py --bbox "$BBOX" --hours "$HOURS" --out gfw_area.json
           else python scripts/gfw_area.py --bbox "$BBOX" --start "$START" --end "$END" --out gfw_area.json; fi
       - uses: actions/upload-artifact@v4
