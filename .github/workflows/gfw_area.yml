@@ -32,7 +32,6 @@ jobs:
           HOURS: ${{ inputs.hours }}
           AREA: ${{ inputs.area }}
         run: |
-          python scripts/kola_inside.py
-          cp data/kola/inside.json gfw_area.json
+          python scripts/coast_names.py
       - uses: actions/upload-artifact@v4
         with: {name: gfw_area, path: gfw_area.json, retention-days: 1}
