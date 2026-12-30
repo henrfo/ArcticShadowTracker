@@ -32,7 +32,7 @@ an hour, and Norwegian military and police ships are in it from 31 December 2026
 
 **Ship pages**: one per ship that radar did not find at its AIS position, unless it has a finding, with the pictures.
 
-**[Kola, in and out](https://arcticshadowtracker.eu/kola/)**: every cargo ship and tanker that sails past a line along the Norwegian-Russian border at sea, up to
+**[Kola in and out](https://arcticshadowtracker.eu/kola/)**: every cargo ship and tanker that sails past a line along the Norwegian-Russian border at sea, up to
 74.5°N. The line lies 1.5° of longitude (25 to 30 nm) west of the border, because the open Norwegian AIS stops at the border itself. A
 ship counts when it is heard at least 1° west of the line and then at least 0.5° east of it, or the other way, so drifting over the line does not
 count. Norwegian territorial waters are west of it, so ships to the Varanger fjord do not count. North of 73°N ships are heard less often,

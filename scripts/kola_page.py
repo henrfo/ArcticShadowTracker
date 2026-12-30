@@ -177,7 +177,7 @@ def main() -> int:
     tested = (f"Tested against Global Fishing Watch, which has AIS from more satellites, for {day(test['from'] + 'T00:00Z')} to {when(test['to'] + 'T00:00Z'):%-d %B %Y}: {test['ours']} of their {test['theirs']} passages "
               f"({test['percent']}%) are in this list. The aim was {kola.TEST[2]}%." if test else
               f"Being tested since {when(kola.TEST[0] + 'T00:00Z'):%-d %B}: from {kola.TEST_FROM:%-d %B} the list is compared with Global Fishing Watch, which has AIS from more satellites. The aim is {kola.TEST[2]}% of their passages.")
-    b = [f'<h1>Kola, in and out</h1><p>Every cargo ship and tanker past a line along the Norwegian-Russian border at sea, since {kola.START:%-d %B %Y}.</p>',
+    b = [f'<h1>Kola in and out</h1><p>Every cargo ship and tanker past a line along the Norwegian-Russian border at sea, since {kola.START:%-d %B %Y}.</p>',
          f"<table class=\"acc\"><tr><td>Went in</td><td>{acc['in']}</td></tr><tr><td>Came out again</td><td>−{acc['out'] - acc['before']}</td></tr>"
          f"<tr class=\"t\"><td>Inside now</td><td>{len(acc['not_out'])}</td></tr></table>"
          f"<p class=\"note\">Another {acc['before']} came out that were there before {first}.</p>"
@@ -194,7 +194,7 @@ def main() -> int:
     b.append(f'</table><p class="note" style="margin-top:18px">"by": crossed between two positions more than {kola.SILENT_H} hours apart, and this is the later one. Lists: sanctions lists by IMO number, per '
              f'<a href="https://www.opensanctions.org">OpenSanctions</a>; "Ukraine" is its War &amp; Sanctions list, which is not a sanction. {tested} <a href="kola.csv">The list as a file</a>. '
              f'Updated {stamp(when(state["updated"]))} UTC.</p><script>{FIND}</script>')
-    (out / 'index.html').write_text(shell('Kola, in and out', ''.join(b)), encoding='utf-8')
+    (out / 'index.html').write_text(shell('Kola in and out', ''.join(b)), encoding='utf-8')
     (out / 'marks.json').write_text(json.dumps({'updated': state['updated'], 'days': MAP_DAYS, 'since': kola.iso(kola.START), 'line': [[y, round(kola.line(y), 3)] for y in (70.42, 70.773, 71.104, 71.599, 71.928, 72.419, 72.744, 73.069, 73.384, 73.686)], 'inside_nm': WEST_NM, 'answers': len(answers), 'there': there,
                                                 **{k: acc[k] for k in ('in', 'out', 'before')}, 'crossings': [[t, way, lat, round(kola.line(lat), 3)] for t, way, lat in acc['crossings']], 'not_out': len(acc['not_out']), 'latest': rows[:6],
                                                 'ships': ships,
