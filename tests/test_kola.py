@@ -1,6 +1,7 @@
 """The Kola log's rules, on made-up ships (scripts/kola.py)."""
 import copy
 import sys
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -8,6 +9,7 @@ sys.path[:0] = [str(ROOT / 'scripts'), str(ROOT)]
 import kola  # noqa: E402
 import kola_inside  # noqa: E402
 import kola_page  # noqa: E402
+import kola_places  # noqa: E402
 import scan  # noqa: E402
 
 H = 60
@@ -75,12 +77,25 @@ def test_the_account_adds_up():
 
 def test_where_a_ship_was_last_heard_is_from_this_stay():
     ins = {'hours': {'1': {'coast': ['2026-12-10T05', '2026-12-17T08', '2026-12-17T21'], 'white_sea': ['2026-12-20T01', '2026-12-28T00']}},
-           'calls': [{'mmsi': '1', 'port': 'A', 'from': '2026-12-20T06:00', 'to': '2026-12-20T10:00'}, {'mmsi': '1', 'port': 'B', 'from': '2026-12-01T00:00', 'to': '2026-12-02T00:00'},
-                     {'mmsi': '2', 'port': 'C', 'from': '2026-12-20T06:00', 'to': None}]}
+           'calls': [{'mmsi': '1', 'port': 'A', 'lat': 69, 'lon': 33, 'from': '2026-12-20T06:00', 'to': '2026-12-20T10:00'}, {'mmsi': '1', 'port': 'B', 'lat': 69, 'lon': 33, 'from': '2026-12-01T00:00', 'to': '2026-12-02T00:00'},
+                     {'mmsi': '2', 'port': 'C', 'lat': 69, 'lon': 33, 'from': '2026-12-20T06:00', 'to': None}]}
     v = {'mmsi': '1', 'in': {'t': '2026-12-17T07:00:00Z'}, 'out': {'t': '2026-12-25T07:00:00Z'}}
-    st, calls = kola_page.inside(v, ins)
-    assert st == ['white_sea', '2026-12-20T01', '2026-12-20T01'] and [c['port'] for c in calls] == ['A']
-    assert kola_page.inside({**v, 'mmsi': '3'}, ins) == (None, [])
+    assert [c['port'] for c in kola_page.in_port(v, ins)] == ['A'] and kola_page.in_port({**v, 'mmsi': '3'}, ins) == []
+    ships = [{**v, 'out': None}, {'mmsi': '1', 'in': {'t': '2026-12-29T00:00:00Z'}}, {'mmsi': '3', 'in': v['in']}]
+    assert kola_places.last_heard(ships[:1], ins) == {'1': ('2026-12-28T00', 'white_sea')} and kola_places.last_heard(ships[1:], ins) == {}
+    assert kola_places.in_port('1', '2026-12-20T08', ins['calls'])['port'] == 'A' and kola_places.in_port('1', '2026-12-20T12', ins['calls']) is None
+    assert kola_places.in_port('2', '2026-12-28T00', ins['calls'])['port'] == 'C'
+
+
+def test_a_ship_is_placed_in_the_small_box_it_was_heard_in():
+    at, asked = {('1', 'h'): (33.05, 68.98), ('2', 'h'): (40.5, 64.75), ('3', 'h'): (32.4, 67.13)}, []
+
+    def ask(b, left):
+        asked.append(b)
+        return {x for x in left if b[0] <= at[x][0] < b[2] and b[1] <= at[x][1] < b[3]}
+    got = kola_places.split([31.0, 63.5, 44.5, 69.32], set(at), ask, time.time() + 9)
+    assert set(got) == set(at) and all(b[0] <= at[x][0] < b[2] and b[1] <= at[x][1] < b[3] and max(kola_places.size(b)) <= kola_places.CELL_KM for x, b in got.items())
+    assert len(asked) < 120 and kola_places.split([31.0, 63.5, 44.5, 69.32], set(at), ask, time.time() - 1) == {}
 
 
 def test_the_waters_inside_do_not_overlap():

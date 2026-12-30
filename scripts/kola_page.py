@@ -16,7 +16,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import kola  # noqa: E402
-from kola_inside import AREAS as WATERS, OUT as INSIDE, stretches  # noqa: E402
+from kola_inside import OUT as INSIDE  # noqa: E402
+from kola_places import OUT as PLACES  # noqa: E402
 from scan import COAST_AREAS, FAR_AREAS, left_over  # noqa: E402
 from src import menu  # noqa: E402
 from src.watchlist import lists, load_shadow_fleet  # noqa: E402
@@ -26,7 +27,6 @@ MAP_DAYS = 30                          # the marks, the pictures and the days; t
 AREAS = ('varanger', 'north_cape', *FAR_AREAS)        # the sea scan's areas along the way in and out
 MIN_M = 60                             # ships not on AIS: this long at 10 m, or more
 WEST_NM = '25 to 30'                     # kola.INSIDE degrees of longitude, from 73.7 to 70.4N
-NAMES = {'coast': 'off the Kola coast', 'fjord': 'Kola fjord', 'white_sea': 'White Sea', 'pechora': 'Pechora Sea', 'east': 'east of 60°E'}
 LISTED = load_shadow_fleet()             # {IMO number: its row in the sanctions and shadow-fleet lists}
 E_ = html.escape
 
@@ -97,11 +97,10 @@ def port(c: dict) -> str:
     return n.title() if n and not n.startswith('RUS-') else f"a quay at {c['lat']:.2f}°N {c['lon']:.2f}°E"
 
 
-def inside(v: dict, ins: dict) -> tuple:
-    """(the last stretch it was heard in during this stay [area, first hour, last hour] or None, its port calls during the stay)"""
+def in_port(v: dict, ins: dict) -> list:
+    """Its port calls during this stay."""
     a, b = v['in']['t'] if v['in'] else '', v['out']['t'] if v['out'] else '9'
-    st = stretches({k: [h for h in hs if a[:13] <= h <= b[:13]] for k, hs in ins.get('hours', {}).get(v['mmsi'], {}).items()})
-    return (st[-1] if st else None), [c for c in ins.get('calls', []) if c['mmsi'] == v['mmsi'] and (c['to'] or '9') >= a[:16] and c['from'] <= b[:16]]
+    return [c for c in ins.get('calls', []) if c['mmsi'] == v['mmsi'] and (c['to'] or '9') >= a[:16] and c['from'] <= b[:16]]
 
 
 def day(t: str) -> str:
@@ -162,13 +161,10 @@ def main() -> int:
     there, acc, test = sum(answers.values()), kola.account(lines), state.get('test')
     rows = statement(lines, acc['not_out'])[::-1]
     ins, coast = kola.load(INSIDE, {}), sorted(seen_inside(since), key=lambda x: x['t'], reverse=True)
-    last = {id(v): inside(v, ins) for v in lines}
-    where = {}                                             # for the map: the ships not out again, by where they were last heard
-    for v in acc['not_out']:
-        s = last[id(v)][0]
-        where.setdefault(s[0] if s else None, []).append({'name': v['name'] or f"MMSI {v['mmsi']}", 'mmsi': v['mmsi'], 'length_m': v['length_m'], 't': s and s[2] + ':00Z'})
-    there_now = [{'area': a, 'label': NAMES.get(a, 'went in after that'), 'ships': where[a]} for a in (*WATERS, None) if a in where]
-    calls = [{**{k: c[k] for k in ('lat', 'lon', 'from', 'to')}, 'port': port(c), 'mmsi': v['mmsi'], 'name': v['name'], 'length_m': v['length_m']} for v in lines for c in last[id(v)][1]]
+    places = kola.load(PLACES, {})                         # for the map: the ships not out again, where they were last heard
+    ships = [{'name': v['name'] or f"MMSI {v['mmsi']}", 'mmsi': v['mmsi'], 'length_m': v['length_m'], 'lat': p['lat'], 'lon': p['lon'], 'km': p.get('km'),
+              'port': port(p) if 'port' in p else None, 'time': p['hour'] + ':00Z'} for v in acc['not_out'] for p in [places.get(v['mmsi'])] if p and p['hour'] >= v['in']['t'][:13]]
+    calls = [{**{k: c[k] for k in ('lat', 'lon', 'from', 'to')}, 'port': port(c), 'mmsi': v['mmsi'], 'name': v['name'], 'length_m': v['length_m']} for v in lines for c in in_port(v, ins)]
 
     of = {(v['mmsi'], v[k]['t'], k): v for v in lines for k in ('in', 'out') if v[k]}
     first = day(kola.iso(kola.START))
@@ -195,7 +191,7 @@ def main() -> int:
     (out / 'index.html').write_text(shell('Kola, in and out', ''.join(b)), encoding='utf-8')
     (out / 'marks.json').write_text(json.dumps({'updated': state['updated'], 'days': MAP_DAYS, 'since': kola.iso(kola.START), 'line': [[y, round(kola.line(y), 3)] for y in (70.42, 70.773, 71.104, 71.599, 71.928, 72.419, 72.744, 73.069, 73.384, 73.686)], 'inside_nm': WEST_NM, 'answers': len(answers), 'there': there,
                                                 **{k: acc[k] for k in ('in', 'out', 'before')}, 'crossings': [[t, way, lat, round(kola.line(lat), 3)] for t, way, lat in acc['crossings']], 'not_out': len(acc['not_out']), 'latest': rows[:6],
-                                                'inside': {'to': ins['to'] + ':00Z', 'where': there_now, 'calls': calls} if ins else None,
+                                                'inside': {'to': ins['to'] + ':00Z', 'ships': ships, 'calls': calls} if ins else None,
                                                 'coast': [{**{k: x for k, x in m.items() if k != 't'}, 'time': m['t']} for m in coast],
                                                 'unknown': [{**{k: x for k, x in m.items() if k != 't'}, 'time': m['t']} for m in strangers],
                                                 'misses': [{**{k: x for k, x in m.items() if k not in ('t', 'mark')}, 'time': m['t']} for m in misses]}, ensure_ascii=False, separators=(',', ':')), encoding='utf-8')

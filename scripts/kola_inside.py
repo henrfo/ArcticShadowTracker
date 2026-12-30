@@ -1,12 +1,11 @@
 #!/usr/bin/env python3
 """
 Where the ships in the Kola list were heard after they went in, per Global Fishing Watch's AIS (land stations and satellites, about
-four days late): which stretch of water, from when to when, and calls at quays with the times. Only ships already in the list.
+four days late): which stretch of water, hour by hour, and calls at quays with the times. Only ships already in the list.
 
     python scripts/kola_inside.py        # needs GFW_TOKEN; once a day; writes data/kola/inside.json
 
-A stretch says that the ship was heard there in those hours. Between them it was not heard, which is common on this coast and says
-nothing about the ship.
+Between the hours it was not heard, which is common on this coast and says nothing about the ship.
 """
 
 import json
@@ -35,17 +34,6 @@ QUAYS = ('fjord', 'white_sea')                             # port calls are aske
 def ring(b: list) -> list:
     w, s, e, n = b
     return [[w, s], [e, s], [e, n], [w, n], [w, s]]
-
-
-def stretches(hours: dict) -> list:
-    """{area: [hour, ...]} -> [[area, first hour, last hour], ...] in order; a new one starts when the area changes."""
-    out = []
-    for h, a in sorted((h, a) for a, hs in hours.items() for h in hs):
-        if out and out[-1][0] == a:
-            out[-1][2] = h
-        else:
-            out.append([a, h, h])
-    return out
 
 
 def call(e: dict) -> dict:
