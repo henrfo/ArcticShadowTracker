@@ -32,7 +32,7 @@ jobs:
           HOURS: ${{ inputs.hours }}
           AREA: ${{ inputs.area }}
         run: |
-          if [ "$AREA" = places ]; then python scripts/kola_places.py --out gfw_area.json; exit $?; fi
+          if [ "$AREA" = tracks ]; then TRACKS_MINUTES=80 python scripts/kola_tracks.py; cp data/kola/tracks.json gfw_area.json; exit $?; fi
           if [ -n "$AREA" ]; then python scripts/gfw_hours.py --area "$AREA" --start "$START" --end "$END" --out gfw_area.json
           elif [ -n "$HOURS" ]; then python scripts/gfw_where.py --bbox "$BBOX" --hours "$HOURS" --out gfw_area.json
           else python scripts/gfw_area.py --bbox "$BBOX" --start "$START" --end "$END" --out gfw_area.json; fi
