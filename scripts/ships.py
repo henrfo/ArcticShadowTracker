@@ -24,6 +24,7 @@ from shapely.geometry import box, shape
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.append(str(Path(__file__).resolve().parent.parent))
 from pages import IMAGES, utc  # noqa: E402
+from src import menu  # noqa: E402
 from src.confirmed import confirmed  # noqa: E402
 from src.watchlist import listed, lists, load_shadow_fleet  # noqa: E402
 
@@ -153,9 +154,9 @@ def table(head: list, rows: list) -> str:
             + ''.join('<tr>' + ''.join(f'<td>{c}</td>' for c in r) + '</tr>' for r in rows) + '</table></div>')
 
 
-def shell(title: str, body: str) -> str:
+def shell(title: str, body: str, on: str = 'Ships') -> str:
     return f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>{E_(title)}</title><style>{STYLE}{EXTRA}</style></head><body><header><a href="../">Arctic Shadow Tracker</a><nav><a href="../">Map</a><a href="../kola/">Kola</a><a href="../ship/">Ships</a><a href="../methodology.html">Method</a></nav></header>
+<title>{E_(title)}</title><style>{STYLE}{EXTRA}</style></head><body>{menu.top(on)}
 <main>{body}</main></body></html>'''
 
 

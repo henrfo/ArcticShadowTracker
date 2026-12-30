@@ -21,6 +21,9 @@ from pathlib import Path
 import requests
 from PIL import Image, ImageDraw, ImageFont
 
+sys.path.append(str(Path(__file__).resolve().parent.parent))
+from src import menu  # noqa: E402
+
 BASE = Path(__file__).resolve().parent.parent
 EVIDENCE = Path(__file__).resolve().parent.parent / 'data' / 'evidence'
 PAGE = 'https://arcticshadowtracker.eu'
@@ -387,9 +390,6 @@ STYLE = """
   :root { --bg:#121314; --fg:#e4e5e6; --muted:#8a8e93; --line:#25272a; }
   * { box-sizing:border-box; }
   body { margin:0; background:var(--bg); color:var(--fg); font:15px/1.6 Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; -webkit-font-smoothing:antialiased; }
-  header { display:flex; justify-content:space-between; align-items:center; padding:22px 36px; border-bottom:1px solid var(--line); }
-  header a { color:var(--fg); text-decoration:none; font-weight:650; font-size:18px; }
-  header nav { display:flex; gap:20px; } header nav a { font-weight:400; font-size:14px; color:var(--muted); }
   main { max-width:900px; margin:0 auto; padding:34px 28px 80px; }
   h1 { font-size:26px; font-weight:650; margin:0; } .ref { color:var(--muted); font-weight:400; font-size:18px; margin-left:8px; }
   .say { font-size:17px; margin:10px 0 2px; } .state, .meta { color:var(--muted); font-size:14px; }
@@ -402,7 +402,8 @@ STYLE = """
   figcaption { color:#b9bcc1; font-size:12.5px; line-height:1.5; margin-top:6px; overflow-wrap:anywhere; } figcaption b { color:var(--fg); font-weight:600; }
   a { color:var(--fg); } .note { color:var(--muted); font-size:13.5px; }
   footer { border-top:1px solid var(--line); padding:14px 36px; color:var(--muted); font-size:12px; } footer a { color:var(--muted); }
-"""
+  @media (max-width:700px) { td, td:first-child { white-space:normal; } td { padding-right:12px; overflow-wrap:anywhere; } td:first-child { min-width:104px; } }
+""" + menu.CSS
 
 
 def page(c: dict, has_preview: bool) -> str:
@@ -453,14 +454,11 @@ def page(c: dict, has_preview: bool) -> str:
 <style>{STYLE}</style>
 </head>
 <body>
-<header>
-  <a href="../">Arctic Shadow Tracker</a>
-  <nav><a href="../#case={e(ref)}">Map</a><a href="../kola/">Kola</a><a href="../ship/">Ships</a><a href="../methodology.html">Method</a></nav>
-</header>
+{menu.top()}
 <main>
 <h1>{e(c['name'])}{f' <span class="ref">({e(c["country"])})</span>' if c.get('country') and c['country'] != 'Unknown' else ''}<span class="ref">{e(ref)}</span></h1>
 <div class="say">{e(statement(c))}.</div>
-<div class="state">{e(state(c))}</div>
+<div class="state">{e(state(c))} <a href="../#case={e(ref)}">Show it on the map</a></div>
 
 <h2>Vessel</h2>
 <div>{e(vessel(c))}</div>

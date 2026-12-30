@@ -238,7 +238,7 @@ def main() -> int:
              '<h2>Sources</h2><p class="note">AIS: Norwegian Coastal Administration (BarentsWatch, Kystdatahuset), NLOD. Radar: Sentinel-1, contains modified Copernicus Sentinel data from 2026 on. '
              'Second AIS source: <a href="https://globalfishingwatch.org">Global Fishing Watch</a>. Times in UTC. <a href="../methodology.html#kola">How the list is made</a>.</p>'
              f'<script>{SORT}if(location.hash){{q.value=decodeURIComponent(location.hash.slice(1));q.oninput()}}</script>')
-    (out / 'index.html').write_text(shell('Kola, in and out', ''.join(b)), encoding='utf-8')
+    (out / 'index.html').write_text(shell('Kola, in and out', ''.join(b), 'Kola'), encoding='utf-8')
     (out / 'marks.json').write_text(json.dumps({'updated': state['updated'], 'days': MAP_DAYS, 'since': kola.iso(kola.START), 'line': [[y, round(kola.line(y), 3)] for y in (70.42, 70.773, 71.104, 71.599, 71.928, 72.419, 72.744, 73.069, 73.384, 73.686)], 'inside_nm': WEST_NM, 'answers': len(answers), 'there': there,
                                                 **{k: acc[k] for k in ('in', 'out', 'before', 'turned')}, 'crossings': [[t, way, lat, round(kola.line(lat), 3)] for t, way, lat in acc['crossings']], 'not_out': len(acc['not_out']), 'bars': chart, 'latest': statement(lines, acc['not_out'])[:-7:-1],
                                                 'inside': {'to': ins['to'] + ':00Z', 'where': there_now, 'calls': calls} if ins else None,

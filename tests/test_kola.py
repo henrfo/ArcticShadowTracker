@@ -92,11 +92,18 @@ def test_a_ship_seen_off_the_russian_coast_is_never_called_not_on_ais():
     assert not set(scan.COAST_AREAS) & set(kola_page.AREAS) and not set(scan.COAST_AREAS) & set(scan.FAR_AREAS)
 
 
-def test_the_menu_has_the_same_order_on_every_page():
+def test_the_menu_is_the_same_on_every_page_with_the_page_you_are_on_marked():
     import re
-    menus = [re.findall(r'>([^<>]+)</a>', re.search(r'<nav>.*?</nav>', (ROOT / f).read_text(), re.S)[0])
-             for f in ('web/index.html', 'web/methodology.html', 'scripts/ships.py', 'scripts/pages.py')]
-    assert all(m[:4] == ['Map', 'Kola', 'Ships', 'Method'] for m in menus)
+    import pages, ships
+    from src import menu
+    front, method = (ROOT / 'web/index.html').read_text(), (ROOT / 'web/methodology.html').read_text()
+    ship, kola_ = ships.shell('X', ''), ships.shell('X', '', 'Kola')
+    finding = (ROOT / 'scripts/pages.py').read_text()
+    assert menu.nav('Map') in front and menu.nav('Method') in method and menu.nav('Ships', '../') in ship and menu.nav('Kola', '../') in kola_ and '{menu.top()}' in finding
+    assert all(t.count('<nav>') == 1 and menu.CSS in t for t in (front, method, ship, kola_)) and menu.CSS in pages.STYLE
+    names = [re.sub('<[^>]+>', ' ', menu.nav(*x)).split() for x in (('Map',), ('Kola', '../'), ('', '../'))]
+    assert names[0] == names[1] == names[2] == ['Map', 'Kola', 'Ships', 'Method', 'About']
+    assert [menu.nav(x).count('aria-current') for x in ('Map', 'Kola', '')] == [1, 1, 0]
 
 
 def test_the_line_follows_the_border():
