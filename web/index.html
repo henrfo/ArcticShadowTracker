@@ -105,6 +105,7 @@
   .gate-tag { width:max-content; background:rgba(18,19,20,.82); border-radius:4px; padding:2px 7px; font-size:12.5px; color:var(--muted); white-space:nowrap; font-variant-numeric:tabular-nums; cursor:pointer; }
   .far .leaflet-marker-icon .coast-mark { width:5px; height:5px; margin:1.5px; }
   .coast-mark { width:8px; height:8px; background:var(--kola); transform:rotate(45deg); }
+  .port div { width:max-content; transform:translate(-50%,9px); font-size:11px; letter-spacing:.04em; color:#9a9da2; text-shadow:0 0 3px #111, 0 0 3px #111; }
   .gate-tag b { color:var(--fg); font-weight:600; font-size:14px; } .gate-tag.w { transform:translate(calc(-100% - 5px),-100%); } .gate-tag.e { transform:translate(5px,-100%); }
   #kola { scroll-margin-top:62px; } #kola .work { margin:2px 0 8px; padding:0; } #kola .links { display:flex; gap:18px; font-size:13px; margin-top:10px; } #kola .links a { color:var(--fg); cursor:pointer; }
   .miss-mark { width:14px; height:14px; box-sizing:border-box; border:1.5px solid var(--alert); border-radius:50%; }      /* a ring: no ship was there */
@@ -322,7 +323,7 @@ function declutter(items, blocks = [], covers = '') {
 }
 let STATIC_LABELS = [], STATIC_RINGS = [];      // the map outside the replay: names of findings and of ships tied to them
 const declutterStatic = () => requestAnimationFrame(() => { if (!map.getContainer().classList.contains('replaying'))
-  declutter(STATIC_LABELS, STATIC_RINGS, '.legend, .leaflet-control-layers, .gate-tag'); });
+  declutter(STATIC_LABELS, STATIC_RINGS, '.legend, .leaflet-control-layers, .gate-tag, .port div'); });
 map.on('zoomend overlayadd overlayremove', declutterStatic);
 
 // Tracks by age: last 2 h a thick line, to 48 h a thin one, older dotted. Points are [lat, lon, minutes ago].
@@ -688,6 +689,8 @@ function gateTags(i, o, layer) {       // the account at the line: out on its we
     .bindTooltip(`Cargo ships and tankers past this line. It follows the Norwegian-Russian border, ${KOLA.inside_nm} nm west of it`, { direction: 'bottom', offset: [0, 4] }).on('click', () => { location.href = 'kola/'; }).addTo(layer);
   return [t('w', `<b>${o}</b> out ←`), t('e', `→ in <b>${i}</b>`)];
 }
+const PORTS = [['Murmansk', 68.97, 33.06], ['Kandalaksha', 67.13, 32.39], ['Arkhangelsk', 64.73, 40.51], ['Onega', 63.92, 38.03], ['Varandey', 68.82, 57.99], ['Naryan-Mar', 67.64, 53],
+               ['Sabetta', 71.27, 72.07], ['Dudinka', 69.41, 86.17]];
 let GATE = [];                          // the two numbers on the map
 const setGate = (i, o) => GATE.forEach((m, k) => { const b = m.getElement()?.querySelector('b'); if (b) b.textContent = k ? i : o; });
 const FAINT = .6;                       // Kola ships stay on the map, faint; for a day after each was seen they are brighter
@@ -714,6 +717,9 @@ function drawKola() {
       .bindTooltip(`<b>Ship not on AIS</b><br>Satellite radar ${esc(utc(x.time))}, about ${x.length_m} m`, { direction: 'top', offset: [0, -6] }).on('click', () => openEcho(x)).addTo(layer);
     STATIC_LABELS.push({ m: tag(at, `~${x.length_m} m ${missDay(x)}`, css('alert'), -8, 'stag').addTo(layer), gap: 9 }); STATIC_RINGS.push([...at, 6]);
   });
+  // names of the ports, once a ship in the list has been heard there
+  PORTS.filter(([, la, lo]) => (KOLA.ships || []).some(s => s.points.some(p => Math.abs(p[1] - la) < .2 && Math.abs(p[2] - lo) < .5)))
+    .forEach(([name, la, lo]) => L.marker([la, lo], { interactive: false, zIndexOffset: -900, icon: L.divIcon({ className: 'port', iconSize: [0, 0], html: `<div>${name}</div>` }) }).addTo(layer));
   // ships radar saw along the Russian coast; the ships on AIS there are drawn with all the others (pastTheBorder)
   (KOLA.coast || []).forEach(x => L.marker([x.lat, x.lon], { zIndexOffset: -500, opacity: kolaSeen(new Date(x.time), UPDATED), riseOnHover: true, icon: L.divIcon({ className: 'echo', iconSize: [8, 8], html: '<div class="coast-mark"></div>' }) })
     .bindTooltip(`<b>Ship (~${x.length_m} m)</b><br>Satellite radar ${esc(utc(x.time))}` + '<br>No ship heard on AIS near it in that hour', { direction: 'top', offset: [0, -5] })
@@ -1079,7 +1085,7 @@ const replay = (() => {
     const key = cards.map(e => e.x.time + e.c.ref).join();
     if (key !== shown) { shown = key; showCards(cards); }
     [...inset.children].forEach(d => { if (!d.classList.contains('out')) d.style.opacity = cardOpacity(d._e).toFixed(2); });
-    declutter(named_, rings, '#rclock, #rinset .card, #replay, .legend, .gate-tag');      // after the pictures, which labels must not go under
+    declutter(named_, rings, '#rclock, #rinset .card, #replay, .legend, .gate-tag, .port div');      // after the pictures, which labels must not go under
     lines();
   }
   // Faint lines from the picture's two outer corners to the circle on the map, as a zoom: the picture is that spot.
