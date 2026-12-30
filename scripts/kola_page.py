@@ -177,7 +177,7 @@ def main() -> int:
               f"Being tested since {when(kola.TEST[0] + 'T00:00Z'):%-d %B}: from {kola.TEST_FROM:%-d %B} the list is compared with Global Fishing Watch, which has AIS from more satellites. The aim is {kola.TEST[2]}% of their passages.")
     b = [f'<h1>Kola, in and out</h1><p>Every cargo ship and tanker past a line along the Norwegian-Russian border at sea, since {kola.START:%-d %B %Y}.</p>',
          f"<table class=\"acc\"><tr><td>Went in</td><td>{acc['in']}</td></tr><tr><td>Came out again</td><td>−{acc['out'] - acc['before']}</td></tr>"
-         f"<tr class=\"t\"><td>Inside now, of these</td><td>{len(acc['not_out'])}</td></tr></table>"
+         f"<tr class=\"t\"><td>Inside now</td><td>{len(acc['not_out'])}</td></tr></table>"
          f"<p class=\"note\">Another {acc['before']} came out that were there before {first}.</p>"
          f"<p>Satellite radar looked for these ships {len(answers)} times. {there} times the ship was where its AIS said it was.{f' The other {len(answers) - there} are <a href="../#kola">on the map</a>.' if len(answers) - there == len(misses) > 0 else ''}</p>",
          '<input id="q" placeholder="Ship, flag, IMO or MMSI" aria-label="Search">',

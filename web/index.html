@@ -732,7 +732,7 @@ function kolaPanel() {                  // the account: in, out again, inside, a
   const sec = el('div', 'browse'); sec.id = 'kola';
   sec.append(el('h2', null, 'Kola, in and out'), el('div', 'work', `Cargo ships and tankers past the line along the Norwegian-Russian border since ${missDay({ time: KOLA.since })}.`));
   const rows = (cls, list) => { const t = el('table', cls); list.forEach(([c, ...cells]) => { const tr = el('tr', c); cells.forEach((x, i) => { const td = el(c === 'h' ? 'th' : 'td', i > 1 || cls === 'acc' && i ? 'n' : null); td.append(x); tr.appendChild(td); }); t.appendChild(tr); }); return t; };
-  sec.appendChild(rows('acc', [['', 'Went in', String(KOLA.in)], ['', 'Came out again', `−${KOLA.in - KOLA.not_out}`], ['t', 'Inside now, of these', String(KOLA.not_out)]]));
+  sec.appendChild(rows('acc', [['', 'Went in', String(KOLA.in)], ['', 'Came out again', `−${KOLA.in - KOLA.not_out}`], ['t', 'Inside now', String(KOLA.not_out)]]));
   sec.appendChild(el('div', 'work', `Another ${KOLA.before} came out that were there before.`));
   const ship = x => { const d = el('span'), a = el('a', null, x.name); a.href = `kola/#${x.mmsi}`; d.append(a, ...(x.length_m ? [' ', el('span', 'len', `(${x.length_m} m)`)] : []), ...(x.before ? [' ', el('span', 'len', 'there before')] : [])); return d; };
   sec.appendChild(rows('', [['h', 'UTC', 'Ship', 'In', 'Out', 'Inside'], ...KOLA.latest.map(x => ['', minute(x.t), ship(x), x.way === 'in' ? '+1' : '', x.way === 'out' ? '−1' : '', String(x.inside)])]));
