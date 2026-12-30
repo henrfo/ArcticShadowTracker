@@ -147,3 +147,8 @@ def test_a_gap_or_a_slow_ship_alone_is_never_a_public_entry():
     assert slow['status'] == 'set_aside' and slow['ref'] == 'AST-2026-019' and ended['status'] == 'ended'
     C.assign_refs(rows)
     assert 'ref' not in gap and seen['ref'] == 'AST-2026-020' and [C.waiting(c) for c in rows] == [True, False, False, False]
+
+
+def test_closing_the_left_panel_does_not_touch_the_phone_layout():
+    css = (ROOT / 'web/index.html').read_text().split('</style>')[0]
+    assert css.count('main.collapsed {') == 1 and '@media (min-width:801px) { main.collapsed {' in css
