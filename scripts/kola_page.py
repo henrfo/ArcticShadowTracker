@@ -72,6 +72,18 @@ def record(v: dict) -> dict:
     return LISTED.get(str(imo(v)), {})
 
 
+def statement(lines: list, not_out: list) -> list:
+    """Every ship in or out, oldest first, with how many of those that went in are inside after it: [{'t', 'way', 'inside', ...}]. Ships that
+    turned round at the line are left out, as in kola.account()."""
+    turned = [v for v in lines if v['in'] and v['out'] and when(v['out']['t']) - when(v['in']['t']) < timedelta(hours=kola.TURN_H)]
+    n, out = 0, []
+    for t, way, v in sorted(((v[k]['t'], k, v) for v in lines if v not in turned for k in ('in', 'out') if v[k]), key=lambda x: x[0]):
+        n += 1 if way == 'in' else -1 if v['in'] else 0
+        out.append({'t': t, 'way': way, 'inside': n, 'name': v['name'] or f"MMSI {v['mmsi']}", 'mmsi': v['mmsi'], 'length_m': v['length_m']})
+    assert n == len(not_out)
+    return out
+
+
 def port(c: dict) -> str:
     n = c['port'] or ''
     return n.title() if n and not n.startswith('RUS-') else f"a quay at {c['lat']:.2f}°N {c['lon']:.2f}°E"
@@ -228,7 +240,7 @@ def main() -> int:
              f'<script>{SORT}if(location.hash){{q.value=decodeURIComponent(location.hash.slice(1));q.oninput()}}</script>')
     (out / 'index.html').write_text(shell('Kola, in and out', ''.join(b)), encoding='utf-8')
     (out / 'marks.json').write_text(json.dumps({'updated': state['updated'], 'days': MAP_DAYS, 'since': kola.iso(kola.START), 'line': [[y, round(kola.line(y), 3)] for y in (70.42, 70.773, 71.104, 71.599, 71.928, 72.419, 72.744, 73.069, 73.384, 73.686)], 'inside_nm': WEST_NM, 'answers': len(answers), 'there': there,
-                                                **{k: acc[k] for k in ('in', 'out', 'before', 'turned')}, 'crossings': [[t, way, lat, round(kola.line(lat), 3)] for t, way, lat in acc['crossings']], 'not_out': len(acc['not_out']), 'bars': chart,
+                                                **{k: acc[k] for k in ('in', 'out', 'before', 'turned')}, 'crossings': [[t, way, lat, round(kola.line(lat), 3)] for t, way, lat in acc['crossings']], 'not_out': len(acc['not_out']), 'bars': chart, 'latest': statement(lines, acc['not_out'])[:-7:-1],
                                                 'inside': {'to': ins['to'] + ':00Z', 'where': there_now, 'calls': calls} if ins else None,
                                                 'coast': [{**{k: x for k, x in m.items() if k != 't'}, 'time': m['t']} for m in coast],
                                                 'unknown': [{**{k: x for k, x in m.items() if k != 't'}, 'time': m['t']} for m in strangers],

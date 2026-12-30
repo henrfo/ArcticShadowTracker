@@ -152,3 +152,11 @@ def test_a_gap_or_a_slow_ship_alone_is_never_a_public_entry():
 def test_closing_the_left_panel_does_not_touch_the_phone_layout():
     css = (ROOT / 'web/index.html').read_text().split('</style>')[0]
     assert css.count('main.collapsed {') == 1 and '@media (min-width:801px) { main.collapsed {' in css
+
+
+def test_the_statement_ends_at_the_number_inside_and_leaves_out_ships_that_turned_round():
+    v = lambda m, i, o: {'mmsi': m, 'name': m, 'length_m': 200, 'in': i and {'t': i}, 'out': o and {'t': o}}
+    rows = [v('a', None, '2026-12-17T00:00:00Z'), v('b', '2026-12-16T10:00:00Z', '2026-12-20T10:00:00Z'), v('c', '2026-12-18T00:00:00Z', None),
+            v('d', '2026-12-19T00:00:00Z', '2026-12-19T06:00:00Z')]
+    s = kola_page.statement(rows, kola.account(rows)['not_out'])
+    assert [(x['mmsi'], x['way'], x['inside']) for x in s] == [('b', 'in', 1), ('a', 'out', 1), ('c', 'in', 2), ('b', 'out', 1)]
