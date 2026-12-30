@@ -51,7 +51,7 @@ short the stay, so a ship that goes in twice counts twice. Until 30 December 202
 left out of the numbers. **Inside**, past the border, there is no open Norwegian AIS. Their tracks there come from Global
 Fishing Watch, about four days late: the hours each ship was heard, to about 10 km, or at the port while it was in one. A typical ship is
 heard about one hour in five, so there are gaps, and a ship that is inside stays on the map where it was last heard. The sea scan also covers the Russian coast from Murmansk to the White Sea. A mark there is a ship that satellite radar saw, more than 5 km
-from land, with the ships heard within about 9 km in the same hour. It is not called a ship without AIS, because ships that do use AIS
+from land, when Global Fishing Watch heard no ship on AIS within about 9 km in the same hour. It is not called a ship without AIS, because ships that do use AIS
 are often not heard on this coast for a day or more.
 
 ## Which ships

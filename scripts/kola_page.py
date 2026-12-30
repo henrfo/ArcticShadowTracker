@@ -169,7 +169,7 @@ def main() -> int:
     answers = {(v['mmsi'], r['time']): r['verdict'] == 'confirmed' for v in lines for r in v['looks'] if r['verdict'] == 'confirmed' or kola.V.counts(r)}
     there, acc, test = sum(answers.values()), kola.account(lines), state.get('test')
     rows = statement(lines, acc['not_out'])[::-1]
-    coast = sorted(seen_inside(since), key=lambda x: x['t'], reverse=True)
+    coast = sorted((x for x in seen_inside(since) if x['heard'] == []), key=lambda x: x['t'], reverse=True)      # as on the rest of the map: not those with a ship on AIS there, nor those still waiting for the answer
     ships = past_the_border(lines, kola.load(TRACKS, {}), since)
 
     of = {(v['mmsi'], v[k]['t'], k): v for v in lines for k in ('in', 'out') if v[k]}
@@ -207,7 +207,7 @@ def main() -> int:
         for v in lines:
             w.writerow([v['name'], imo(v), v['mmsi'], v['flag'], lists(record(v).get('sources')), v['length_m'], v['in'] and v['in']['t'], v['out'] and v['out']['t'], sum(r['verdict'] == 'confirmed' for r in v['looks']),
                         sum(kola.V.counts(r) for r in v['looks']), v.get('destination'), v.get('draught')])
-    print(f'Kola page: {len(lines)} passages, {len(misses)} misses, {len(strangers)} ships not on AIS ({waiting} waiting), {len(coast)} ships seen along the coast, {sum(len(x['points']) for x in ships)} positions past the line')
+    print(f'Kola page: {len(lines)} passages, {len(misses)} misses, {len(strangers)} ships not on AIS ({waiting} waiting), {len(coast)} ships seen along the coast with none heard on AIS near them, {sum(len(x['points']) for x in ships)} positions past the line')
     return 0
 
 

@@ -22,7 +22,7 @@
           /* Three bright hues on a darkened map, apart for colour-blind readers too (checked with the dataviz validator,
              all pairs): Norwegian military and police sky blue, Russian ships violet, the shadow fleet orchid and hollow
              (related to Russian, not the same), Chinese ships coral. No red or yellow. Findings: the lightest tone, apart from every category. */
-          --sanctioned:#db66c4; --shadow_flag_tanker:#c3c6cb; --russia:#a06ff0; --china:#f29560; --norway_state:#62d0f5; --other:#8a8e93; --kola:#d5d8dc; }
+          --sanctioned:#db66c4; --shadow_flag_tanker:#c3c6cb; --russia:#a06ff0; --china:#f29560; --norway_state:#62d0f5; --other:#8a8e93; --kola:#bbdb7b; }
   * { box-sizing:border-box; }
   body { margin:0; background:var(--bg); color:var(--fg); font:14.5px/1.5 Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
          -webkit-font-smoothing:antialiased; }
@@ -103,8 +103,8 @@
   .echo-mark { width:9px; height:9px; box-sizing:border-box; border:1.5px solid var(--alert); background:var(--alert); transform:rotate(45deg); opacity:.85; }      /* filled: a ship was there */
   .echo-mark.big { width:13px; height:13px; } .lines .tag { white-space:pre; line-height:1.35; }
   .gate-tag { width:max-content; background:rgba(18,19,20,.82); border-radius:4px; padding:2px 7px; font-size:12.5px; color:var(--muted); white-space:nowrap; font-variant-numeric:tabular-nums; cursor:pointer; }
-  .far .leaflet-marker-icon .coast-mark { width:3.5px; height:3.5px; margin:2px; }
-  .coast-mark { width:8px; height:8px; background:var(--alert); transform:rotate(45deg); }
+  .far .leaflet-marker-icon .coast-mark { width:5px; height:5px; margin:1.5px; }
+  .coast-mark { width:8px; height:8px; background:var(--kola); transform:rotate(45deg); }
   .gate-tag b { color:var(--fg); font-weight:600; font-size:14px; } .gate-tag.w { transform:translate(calc(-100% - 5px),-100%); } .gate-tag.e { transform:translate(5px,-100%); }
   #kola { scroll-margin-top:62px; } #kola .work { margin:2px 0 8px; padding:0; } #kola .links { display:flex; gap:18px; font-size:13px; margin-top:10px; } #kola .links a { color:var(--fg); cursor:pointer; }
   .miss-mark { width:14px; height:14px; box-sizing:border-box; border:1.5px solid var(--alert); border-radius:50%; }      /* a ring: no ship was there */
@@ -690,7 +690,7 @@ function gateTags(i, o, layer) {       // the account at the line: out on its we
 }
 let GATE = [];                          // the two numbers on the map
 const setGate = (i, o) => GATE.forEach((m, k) => { const b = m.getElement()?.querySelector('b'); if (b) b.textContent = k ? i : o; });
-const FAINT = .35;                       // Kola ships stay on the map, faint; for a day after each was seen they are brighter
+const FAINT = .6;                       // Kola ships stay on the map, faint; for a day after each was seen they are brighter
 const farOut = () => map.getContainer().classList.toggle('far', map.getZoom() < 6);        // from far away the marks are small, so that they do not run together
 map.on('zoomend', farOut); farOut();
 const kolaSeen = (t, now) => now < t ? 0 : FAINT + (.95 - FAINT) * Math.max(0, 1 - (now - t) / 864e5);
@@ -716,7 +716,7 @@ function drawKola() {
   });
   // ships radar saw along the Russian coast; the ships on AIS there are drawn with all the others (pastTheBorder)
   (KOLA.coast || []).forEach(x => L.marker([x.lat, x.lon], { zIndexOffset: -500, opacity: kolaSeen(new Date(x.time), UPDATED), riseOnHover: true, icon: L.divIcon({ className: 'echo', iconSize: [8, 8], html: '<div class="coast-mark"></div>' }) })
-    .bindTooltip(`<b>Ship (~${x.length_m} m)</b><br>Satellite radar ${esc(utc(x.time))}` + (x.heard?.length ? `<br>AIS heard near it: ${esc(x.heard.join(', '))}` : ''), { direction: 'top', offset: [0, -5] })
+    .bindTooltip(`<b>Ship (~${x.length_m} m)</b><br>Satellite radar ${esc(utc(x.time))}` + '<br>No ship heard on AIS near it in that hour', { direction: 'top', offset: [0, -5] })
     .on('click', () => openCoast(x)).addTo(layer));
   // the pictures in their place, once they are large enough on the map to see
   const under = [...KOLA.unknown.map(x => [x, 9.5, openEcho]), ...[...list].reverse().map(x => [x, 7.5, openMiss])].filter(([x]) => x.image && x.bbox).map(([x, from, open]) => {
