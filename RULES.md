@@ -46,7 +46,11 @@ without the ship is enough for the map, but not for a finding. Norwegian militar
 January 2027 the list is compared with Global Fishing Watch's for 30 December to 5 January; the aim, set before that week, is that at
 least 95% of their passages are in it. The result is published whatever it is.
 
-In and out are added up like an account, and the balance is in minus out since the count began. Every passage counts, however
+From 1 January 2024 to 15 December 2026 the passages come from the Norwegian Coastal Administration's open archive, by the same rule
+(scripts/kola_before.py). It has few ships heard by satellite and nothing from November 2026, so passages are missing, and they are not in the
+account below. A ship is one row by its IMO number, whatever name, flag or radio number it sent; the flag is the country of the radio number.
+
+In and out are added up like an account, and the balance is in minus out since 16 December 2026. Every passage counts, however
 short the stay, so a ship that goes in twice counts twice. Until 30 December 2026 ships that were out again within 24 hours were
 left out of the numbers. **Inside**, past the border, there is no open Norwegian AIS. Their tracks there come from Global
 Fishing Watch, about four days late: the hours each ship was heard, to about 10 km, or at the port while it was in one. A typical ship is

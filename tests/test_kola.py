@@ -166,7 +166,7 @@ def test_a_ship_to_the_varanger_fjord_is_not_on_its_way_in():
 def test_not_being_heard_is_never_a_mark_and_only_makes_the_time_less_exact():
     e = {'t': '2026-12-17T07:00:00Z', 'heard_before': '2026-12-10T07:00:00Z', 'silent_h': 168.0}
     assert kola.marks({'looks': [], 'in': e, 'out': None}) == []
-    assert kola_page.crossed(e) == 'by 17 Dec 07:00' and kola_page.crossed({'t': e['t']}) == '17 Dec 07:00' and kola_page.crossed(None) == ''
+    assert kola_page.crossed(e) == 'by 17 Dec 2026 07:00' and kola_page.crossed({'t': e['t']}) == '17 Dec 2026 07:00' and kola_page.crossed(None) == ''
 
 
 def test_a_list_is_named_for_what_it_is():
@@ -229,3 +229,14 @@ def test_every_ship_on_ais_goes_in_the_archive():
             assert set(archive.load(archive.SHIPS, {})) == {'257000001', '273000001'}
         finally:
             archive.ARCHIVE, archive.SHIPS = keep
+
+
+def test_one_record_per_ship_through_new_names_flags_and_radio_numbers():
+    v = lambda m, name, number, i, o: {'mmsi': m, 'name': name, 'imo': number, 'length_m': 200, 'in': i and {'t': i}, 'out': o and {'t': o}}
+    rows = kola_page.records([v('273000001', 'NEW  NAME', '9299678', '2026-12-17T00:00:00Z', None), v('613000001', 'OLD', '9299678', '2024-05-01T00:00:00Z', '2024-05-09T00:00:00Z'),
+                              v('273000001', 'NEW-NAME', '9299678', None, '2026-12-20T00:00:00Z'), v('257000009', 'X', '1234568', '2025-01-01T00:00:00Z', None)])
+    ship, other = rows
+    assert ship['imo'] == '9299678' and ship['mmsi'] == ['613000001', '273000001'] and ship['n'] == 4 and ship['last'][1] == 'out'
+    assert [(a[0], a[1], len(a[2])) for a in ship['as']] == [('OLD', 'Cameroon', 1), ('NEW  NAME', 'Russia', 1)]      # the way it writes a name is not a new name
+    assert other['imo'] is None and other['mmsi'] == ['257000009']                                                  # not a real IMO number
+    assert 'before: OLD' in kola_page.ship_row(ship) and 'before' not in kola_page.ship_row(other)

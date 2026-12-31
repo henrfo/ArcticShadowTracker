@@ -1,7 +1,7 @@
 """Kystdatahuset (Norwegian Coastal Administration): every AIS position in a box and a time window.
 
 One request, no login. Used to subtract the ships on AIS from what the radar sees (scripts/scan.py).
-Data from 2026-01-01; positions are the vertices of AIS tracks, so not one per message. Ships the
+Data from 2024-01-01; positions are the vertices of AIS tracks, so not one per message. Ships the
 Coastal Administration marks non-public are left out.
 """
 

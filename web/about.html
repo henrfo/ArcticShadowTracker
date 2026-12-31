@@ -31,27 +31,23 @@
 <header><a class="site" href="./">Arctic Shadow Tracker</a><nav><a href="./">Map</a><a href="kola/">Kola</a><a href="about.html" aria-current=page>About</a></nav></header>
 <main>
 <h1>About</h1>
-<p>Ships say where they are over AIS. The Sentinel-1 satellites take radar pictures that show ships at night and through cloud.
-This site compares the two, and shows where they don't match.</p>
-<p><b>On AIS (no ship on satellite radar).</b> The picture shows no ship within 0.8 nm of the position the ship gave, while radar found
-at least two in three of the other ships checked in the same picture.</p>
-<p><b>On satellite radar (not on AIS).</b> No ship on AIS explains the one in the picture. Global Fishing Watch, which has AIS from more
-satellites, is asked too, and ships it knows are taken away. Radar does not show whose ship it is, and warships need not carry AIS.</p>
-<p><b>Kola.</b> Every cargo ship and tanker of 50 m or more that sails past a line 25 to 30 nm west of the Norwegian-Russian border at
-sea, in and out. The open Norwegian AIS stops at the border. Their tracks past it come from Global Fishing Watch, about four
-days late.</p>
-<p><b>What it can't see.</b> The satellites don't pass every place every day, and small ships are missed. A ship that is not heard
-on AIS may only be out of range, so that alone is never shown as a mismatch.</p>
-<p><b>It runs by itself,</b> with the same rules for every ship. AIS is read every 15 minutes, and new radar pictures are looked for every
-three hours. If a finding turns out wrong, it is set aside, not deleted. <a href="https://github.com/henrfo/ArcticShadowTracker/blob/main/RULES.md">The
-rules in full</a>.</p>
+<p>This page checks satellite images against where ships say they are, in Arctic waters.</p>
+<p>Ships send their position over AIS, and most of the time a satellite image shows a ship in that spot. When we tested it on 1,724 images
+of large ships near Kola, the ship was there in all but one. But sometimes the image shows no ship where one says it is, and sometimes it
+shows a ship that isn't on AIS at all. Those are the ones marked on the map.</p>
+<p>We also count the cargo ships and tankers going in and out of Kola. Once they are past the Russian border we get their positions from
+Global Fishing Watch, which is about four days behind.</p>
+<p>There is a lot the satellites don't see, since they don't cover everything every day and miss small ships. A ship that isn't on AIS may
+also just be out of range, or be a warship, which doesn't have to use it.</p>
+<p>The page runs by itself and treats every ship the same way. <a href="https://github.com/henrfo/ArcticShadowTracker/blob/main/RULES.md">The
+rules are here</a> if you want to check them.</p>
 <h2>Data</h2>
 <p><a href="cases.csv">Findings</a> · <a href="kola/kola.csv">Kola</a> · <a href="ships.csv">Ships on AIS now</a> · <a href="feed.xml">Feed</a> ·
 <a href="https://github.com/henrfo/ArcticShadowTracker/tree/main/data/archive">Archive, day by day</a> ·
 <a href="https://github.com/henrfo/ArcticShadowTracker/tree/radar-images">Radar pictures</a></p>
 <h2>Sources</h2>
 <p class="note">AIS: Norwegian Coastal Administration (BarentsWatch, Kystdatahuset), NLOD; Danish Maritime Authority;
-<a href="https://globalfishingwatch.org">Global Fishing Watch</a>, non-commercial. Radar: contains modified Copernicus Sentinel data from 2026
+<a href="https://globalfishingwatch.org">Global Fishing Watch</a>, non-commercial. Radar: contains modified Copernicus Sentinel data from 2024
 on. Sanctions lists: <a href="https://www.opensanctions.org">OpenSanctions</a>, CC BY-NC 4.0. Waves and wind: Open-Meteo, CC BY 4.0. GPS
 interference: <a href="https://gpsjam.org">gpsjam.org</a>. Map: Esri; cables © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap
 contributors</a>, ODbL; pipelines EMODnet; zones Kartverket; airports OurAirports. Times in UTC, distances in nautical miles (nm).</p>
