@@ -19,10 +19,13 @@ from pathlib import Path
 import requests
 from flask import Flask, Response, redirect, send_file, send_from_directory
 
+import visits
+
 PAGES = 'https://henrfo.github.io/ArcticShadowTracker'
 PAGE = Path(__file__).parent / 'web' / 'index.html'
 
 app = Flask(__name__)
+visits.start(app)
 
 WORKFLOWS = 'https://api.github.com/repos/henrfo/ArcticShadowTracker/actions/workflows'
 JOBS = {'arctic_monitor.yml': 15, 'satellite_monitor.yml': 180, 'alarm.yml': 60}      # minutes between runs
@@ -152,7 +155,7 @@ def static_file(name):          # font, tab icon, link preview image (404 for an
 
 @app.route('/health')
 def health():
-    return {'status': 'ok', 'timer': TIMER}
+    return {'status': 'ok', 'timer': TIMER, 'visits': visits.STATE}
 
 
 if __name__ == '__main__':
