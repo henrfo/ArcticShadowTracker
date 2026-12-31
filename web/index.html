@@ -108,6 +108,7 @@
   .port div { width:max-content; transform:translate(-50%,9px); font-size:11px; letter-spacing:.04em; color:#9a9da2; text-shadow:0 0 3px #111, 0 0 3px #111; }
   .gate-tag b { color:var(--fg); font-weight:600; font-size:14px; } .gate-tag.w { transform:translate(calc(-100% - 5px),-100%); } .gate-tag.e { transform:translate(5px,-100%); }
   #kola { scroll-margin-top:62px; } #kola .work { margin:2px 0 8px; padding:0; } #kola .links { display:flex; gap:18px; font-size:13px; margin-top:10px; } #kola .links a { color:var(--fg); cursor:pointer; }
+  .far .leaflet-marker-icon.near { display:none; }      /* from far away one ring for each finding: all of them would run together */
   .miss-mark { width:14px; height:14px; box-sizing:border-box; border:1.5px solid var(--alert); border-radius:50%; }      /* a ring: no ship was there */
   #map.replaying .leaflet-marker-icon.ship, #map.replaying .fring, #map.replaying .stag, #map.replaying .echo { display:none; } #map.replaying .trk { display:none; }   /* replay: each ship draws its track as it goes */
   #map.notracks .leaflet-trails-pane { display:none; }
@@ -662,6 +663,8 @@ function drawEchoes(d) {         // ships not on AIS from the sea scan; those th
 const missName = x => x.name + (x.length_m ? ` (${x.length_m} m)` : '');
 const missList = () => (KOLA?.misses || []).filter(x => !CASES.some(c => isFinding(c) && String(c.mmsi) === x.mmsi && (c.satellite_checks || []).some(k => k.time === x.time)));
 const missDay = x => new Date(x.time).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+const emptyRing = (at, tip, open, cls = '') => L.marker(at, { icon: L.divIcon({ className: `echo ${cls}`, iconSize: [14, 14], html: '<div class="miss-mark"></div>' }) })      // no ship was there; it stays, however old
+  .bindTooltip(tip, { direction: 'top', offset: [0, -8] }).on('click', e => { L.DomEvent.stopPropagation(e); open(); });
 const missNear = (a, b) => map.distance([a.lat, a.lon], [b.lat, b.lon]) < 2000;         // on the same spot: one label, one ring to click
 function openMiss(x) {
   const b = $('vbody'); b.replaceChildren();
@@ -706,9 +709,7 @@ function drawKola() {
   list.forEach(x => { const s = spots.find(s => missNear(s[0], x)); s ? s.push(x) : spots.push([x]); });
   spots.forEach(s => {
     const x = s[0], at = [x.lat, x.lon];
-    L.marker(at, { icon: L.divIcon({ className: 'echo', iconSize: [14, 14], html: '<div class="miss-mark"></div>' }) })
-      .bindTooltip(s.map(x => `<b>${esc(missName(x))}</b><br>No ship at its AIS position, satellite radar ${esc(utc(x.time))}`).join('<br>'), { direction: 'top', offset: [0, -8] })
-      .on('click', () => openMiss(x)).addTo(layer);
+    emptyRing(at, s.map(x => `<b>${esc(missName(x))}</b><br>No ship at its AIS position, satellite radar ${esc(utc(x.time))}`).join('<br>'), () => openMiss(x)).addTo(layer);
     STATIC_LABELS.push({ m: tag(at, s.map(x => `${missName(x)} ${missDay(x)}`).join('\n'), css('alert'), -8, 'stag lines').addTo(layer), gap: 11 }); STATIC_RINGS.push([...at, 7]);
   });
   KOLA.unknown.filter(x => !(ECHOES?.echoes || []).some(e => e.time === x.time && Math.abs(e.lat - x.lat) < .01)).forEach(x => {       // the last week's are drawn by the sea scan
@@ -766,6 +767,12 @@ function render(watch, cases, verified, seen, status) {
   fsec.appendChild(el('h2', null, 'Ships that didn’t match'));
   findings.forEach(c => {
     const row = caseRow(c); entries.push([(c.checks?.length ? c.checks.filter(x => x.result === 'beside') : (c.satellite_checks || []).filter(x => x.verdict === 'not_found')).at(-1)?.time || lastSeen(c), row]);
+    if (c.kind === 'position_unconfirmed') {              // a ring at every place it said it was and no ship was
+      const no = c.satellite_checks.filter(x => x.verdict === 'not_found'), at = x => [x.ais.lat, x.ais.lon], d = [...new Set([no[0], no.at(-1)].map(missDay))];
+      no.forEach(x => { emptyRing(at(x), `<b>${esc(missName(c))}</b><br>No ship at its AIS position, satellite radar ${esc(utc(x.time))}`, () => openViewer(c, x), x === no.at(-1) ? '' : 'near').addTo(shipsLayer); STATIC_RINGS.push([...at(x), 7]); });
+      STATIC_LABELS.push({ m: tag(at(no.at(-1)), `${missName(c)} ${d.join(' to ')}`, css('alert'), -8, 'stag').addTo(shipsLayer), gap: 11 });
+      return;
+    }
     (c.kind === 'no_ais' ? L.marker([c.last.lat, c.last.lon], { zIndexOffset: 9000, icon: L.divIcon({ className: 'echo', iconSize: [13, 13], html: '<div class="echo-mark big"></div>' }) })
       : L.circleMarker([c.last.lat, c.last.lon], { radius: 9, color: css('alert'), weight: 1.5, fill: false, className: 'fring' })).addTo(shipsLayer)      // filled: a ship was there
       .bindTooltip(`${c.ref} · ${named(c)}`, { direction: 'top', offset: [0, -8] })

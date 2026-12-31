@@ -27,7 +27,8 @@ from src.watchlist import lists, load_shadow_fleet, watch_label  # noqa: E402
 
 DATA = kola.DATA
 BEFORE = kola.STORE / 'before.json'        # scripts/kola_before.py
-MAP_DAYS = 30                          # the marks, the pictures and the days; the list and the sums have everything
+MAP_DAYS = 30                          # ships on radar and tracks past the border; the pictures without a ship, the list and the sums stay
+PICTURES = 'https://raw.githubusercontent.com/henrfo/ArcticShadowTracker/radar-images/'
 AREAS = ('varanger', 'north_cape', *FAR_AREAS)        # the sea scan's areas along the way in and out
 MIN_M = 60                             # ships not on AIS: this long at 10 m, or more
 WEST_NM = '25 to 30'                     # kola.INSIDE degrees of longitude, from 73.7 to 70.4N
@@ -165,14 +166,32 @@ def crossed(e: dict | None) -> str:
     return ('by ' if e.get('silent_h') else '') + f"{when(e['t']):%-d %b %Y %H:%M}" if e else ''
 
 
-def ship_row(s: dict) -> str:
-    """A ship and its latest passage; opened, every passage under the name and flag it sent then."""
+def empty_pictures(misses: list) -> dict:
+    """Every picture without a ship at its AIS position, from this list and from the findings: {MMSI: {time: picture}}."""
+    out = {}
+    for x in misses:
+        out.setdefault(x['mmsi'], {})[x['t']] = x['image']
+    for c in kola.load(DATA / 'cases.json', {'cases': []})['cases']:
+        if c.get('kind') == 'position_unconfirmed' and c['status'] not in ('set_aside', 'cleared'):
+            out.setdefault(str(c['mmsi']), {}).update({k['time']: k.get('image') for k in c['satellite_checks'] if k['verdict'] == 'not_found'})
+    return out
+
+
+def ship_row(s: dict, empty: dict = {}) -> str:
+    """A ship and its latest passage; opened, every passage and every picture without it, under the name and flag it sent then."""
     called = lambda a: f'{E_(a[0] or "No name")}{f" <i>({E_(a[1])})</i>" if a[1] else ""}'
     r, (_, way, e) = LISTED.get(s['imo'] or '', {}), s['last']
     radio = lambda a: [f'MMSI {m}' for m in a[3]]
     numbers = ' · '.join([f"IMO {s['imo']}"] * bool(s['imo']) + (radio(s['as'][0]) if len(s['as']) == 1 else []) + [f"{s['length_m']} m"] * bool(s['length_m']))
-    trips = ''.join((f'<tr><td colspan="2"><b>{called(a)}</b> <i>{' · '.join(radio(a))}</i></td></tr>' if len(s['as']) > 1 else '') + ''.join(
-        f'<tr><td>{crossed(i)}</td><td>{crossed(o)}</td></tr>' for i, o in reversed(a[2])) for a in reversed(s['as']))
+    rows = [[((o or i)['t'], f'<tr><td>{crossed(i)}</td><td>{crossed(o)}</td></tr>') for i, o in a[2]] for a in s['as']]
+    for m in s['mmsi']:
+        for t, image in empty.get(m, {}).items():
+            says = f'<a href="{PICTURES}{E_(image)}" target="_blank" rel="noopener">no ship at its AIS position</a>' if image else 'no ship at its AIS position'
+            own = [k for k, a in enumerate(s['as']) if m in a[3]]
+            began = [k for k in own if (s['as'][k][2][0][0] or s['as'][k][2][0][1])['t'] <= t]      # the name it had then
+            rows[(began or own)[-1 if began else 0]].append((t, f'<tr><td colspan="2" class="no">{crossed({"t": t})} · {says}</td></tr>'))
+    trips = ''.join((f'<tr><td colspan="2"><b>{called(a)}</b> <i>{' · '.join(radio(a))}</i></td></tr>' if len(s['as']) > 1 else '')
+                    + ''.join(h for _, h in sorted(r, reverse=True)) for a, r in zip(reversed(s['as']), reversed(rows)))
     before = list(dict.fromkeys(called(a) if a[0] != s['as'][-1][0] else E_(a[1] or 'no flag') for a in s['as'][:-1]))      # the name only when it was another
     return (f'<tr{" class=ch" if len(s["as"]) > 1 else ""}><td><details><summary><b>{called(s["as"][-1])}</b>{f"<small>before: {", ".join(before)}</small>" if before else ""}</summary>'
             f'<small>{numbers}</small><table><tr><th>In</th><th>Out</th></tr>{trips}</table></details></td>'
@@ -184,7 +203,7 @@ main{max-width:900px} .acc{border-collapse:collapse;margin:22px 0 6px;font-size:
 .acc th{text-align:left;font-weight:500;color:var(--muted);font-size:14px;padding:0 0 4px} .acc .t td{border-top:1px solid var(--muted);color:var(--fg);font-weight:600} input{width:100%;padding:10px 12px;background:var(--panel);border:1px solid var(--line);border-radius:4px;color:var(--fg);font:inherit;margin:22px 0 10px}
 .all{width:100%;border-collapse:collapse;font-size:14px} .all th{text-align:left;font-weight:500;color:var(--muted);font-size:13px} .all th,.all td{padding:8px 16px 8px 0;border-bottom:1px solid var(--line);vertical-align:top;color:#cfd1d4}
 .all b{font-weight:500} .all i{font-style:normal;font-weight:400;color:var(--muted)} .all small{display:block;font-size:13px;color:var(--muted)} .all .n{text-align:right;font-variant-numeric:tabular-nums;padding-right:28px} .all tr>td:last-child{white-space:nowrap;font-variant-numeric:tabular-nums;padding-right:0}
-.all summary{cursor:pointer;list-style:none} .all summary::-webkit-details-marker{display:none} .all summary:hover b{color:var(--fg)} .all table{border-collapse:collapse;margin:8px 0 6px} .all table th,.all table td{border:0;padding:2px 26px 2px 0;font-size:13px;white-space:nowrap} .all table td[colspan]{padding-top:10px;white-space:normal}
+.all summary{cursor:pointer;list-style:none} .all summary::-webkit-details-marker{display:none} .all summary:hover b{color:var(--fg)} .all table{border-collapse:collapse;margin:8px 0 6px} .all table th,.all table td{border:0;padding:2px 26px 2px 0;font-size:13px;white-space:nowrap} .all table td[colspan]{padding-top:10px;white-space:normal} .all table td.no{padding-top:2px;color:var(--fg)}
 main .ck{display:flex;gap:8px;align-items:center;margin:0 0 14px;cursor:pointer} main .ck input{width:auto;margin:0} #more{display:block;margin:16px 0 0;padding:0;background:none;border:0;color:var(--link,#8ab4f8);font:inherit;cursor:pointer} #more[hidden]{display:none}
 @media(max-width:640px){main{padding:28px 16px 60px} .all>tbody>tr>*:nth-child(3){display:none} .all th,.all td{padding-right:10px} .all{font-size:13px} .all>tbody>tr>td:nth-child(2){font-size:12px} .all table{margin-right:-180px} .all table td,.all table th{padding-right:16px}}'''
 FIND = '''const rows=[...document.querySelectorAll(".all>tbody>tr")].slice(1);let all=0;const show=()=>{const s=q.value.trim().toLowerCase(),hit=rows.filter(r=>(!ch.checked||r.className)&&r.textContent.toLowerCase().includes(s));
@@ -218,7 +237,7 @@ def main() -> int:
     misses = {}
     for v in lines:
         for k in kola.marks(v):
-            if k['t'] >= since and k['mark'] == 'miss':
+            if k['mark'] == 'miss':
                 misses.setdefault((v['mmsi'], k['t']), {**k, 'name': v['name'] or f"MMSI {v['mmsi']}", 'mmsi': v['mmsi'], 'length_m': v['length_m'], 'flag': v['flag']})
     misses = sorted(misses.values(), key=lambda x: x['t'], reverse=True)
     same_check(misses)
@@ -235,7 +254,7 @@ def main() -> int:
               f"({test['percent']}%) are in this list. The aim was {kola.TEST[2]}%." if test else
               f"From {kola.TEST_FROM:%-d %B} the list is compared with Global Fishing Watch's for {when(kola.TEST[0] + 'T00:00Z'):%-d %B} to {when(kola.TEST[1] + 'T00:00Z') - timedelta(days=1):%-d %B}. The aim is {kola.TEST[2]}% of their passages.")
     before = kola.load(BEFORE, {'lines': []})['lines']
-    fleet = records(before + lines)
+    fleet, empty = records(before + lines), empty_pictures(misses)
     b = [f"<h1>Kola in and out</h1><p>Cargo ships and tankers past a line along the Norwegian-Russian border at sea, since {when(kola.began((before + lines)[0])):%-d %B %Y}.</p>",
          f"<table class=\"acc\"><tr><th colspan=\"2\">Since {kola.START:%-d %B %Y}</th></tr><tr><td>Went in</td><td>{acc['in']}</td></tr><tr><td>Came out again</td><td>−{acc['out'] - acc['before']}</td></tr>"
          f"<tr class=\"t\"><td>Still inside</td><td>{len(acc['not_out'])}</td></tr></table>"
@@ -243,7 +262,7 @@ def main() -> int:
          f"<p>Satellite radar looked for these ships {len(answers)} times. {there} times the ship was where its AIS said it was.{f' The other {len(answers) - there} are <a href="../#kola">on the map</a>.' if len(answers) - there == len(misses) > 0 else ''}</p>",
          f"<h2>{len(fleet):,} ships since {when(kola.began((before + lines)[0])):%Y}</h2><p>Name and flag are what the ship sent at the time. Click a ship to see every time it went in or out.</p>",
          '<input id="q" placeholder="Ship, earlier name, flag, IMO or MMSI" aria-label="Search"><label class="ck"><input type="checkbox" id="ch"> Only ships that changed name or flag</label>',
-         '<table class="all"><tr><th>Ship</th><th>Lists</th><th class="n">Passages</th><th>Latest</th></tr>', *map(ship_row, fleet)]
+         '<table class="all"><tr><th>Ship</th><th>Lists</th><th class="n">Passages</th><th>Latest</th></tr>', *(ship_row(s, empty) for s in fleet)]
     b.append(f'</table><button id="more" hidden></button><p class="note" style="margin-top:18px">"by": not heard crossing, only on the other side by then. '
              f'Before {first} some passages are missing: that data has few ships heard by satellite, and nothing from November 2026.</p>'
              f'<p class="note">Lists: sanctions lists, per <a href="https://www.opensanctions.org">OpenSanctions</a>. "Ukraine" is its War &amp; Sanctions list, which is not a sanction. {tested}</p>'

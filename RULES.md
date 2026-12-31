@@ -42,7 +42,8 @@ before to three days after is checked in the same way as for a finding. On the m
 in an image where it found at least two in three of the other ships checked; and ships on radar that are not on AIS, here or at Global
 Fishing Watch. In the list also: positions no ship could sail between. Not being heard is not marked. When a ship crossed the line between two
 positions more than 12 hours apart, the list says "by" and gives the later one. One image
-without the ship is enough for the map, but not for a finding. Norwegian military and police ships are not cargo ships, and not in the list. From 11
+without the ship is enough for the map, but not for a finding. The ring stays on the map, however old, and the picture is on the
+ship's row in the list. Norwegian military and police ships are not cargo ships, and not in the list. From 11
 January 2027 the list is compared with Global Fishing Watch's for 30 December to 5 January; the aim, set before that week, is that at
 least 95% of their passages are in it. The result is published whatever it is.
 

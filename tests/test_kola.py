@@ -240,3 +240,5 @@ def test_one_record_per_ship_through_new_names_flags_and_radio_numbers():
     assert [(a[0], a[1], len(a[2])) for a in ship['as']] == [('OLD', 'Cameroon', 1), ('NEW  NAME', 'Russia', 1)]      # the way it writes a name is not a new name
     assert other['imo'] is None and other['mmsi'] == ['257000009']                                                  # not a real IMO number
     assert 'before: OLD' in kola_page.ship_row(ship) and 'before' not in kola_page.ship_row(other)
+    row = kola_page.ship_row(ship, {'273000001': {'2026-12-18T04:21:00Z': 'a.png'}, '1': {'2026-12-18T04:21:00Z': 'b.png'}})
+    assert row.count('no ship at its AIS position') == 1 and row.index('18 Dec 2026 04:21') < row.index('MMSI 613000001') and 'a.png' in row
