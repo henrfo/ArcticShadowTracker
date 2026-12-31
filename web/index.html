@@ -916,7 +916,7 @@ const replay = (() => {
   const clock = L.DomUtil.create('div', '', map.getContainer()); clock.id = 'rclock';      // the replay's date and time, large on the map
   clock.innerHTML = '<div class="t"></div><div class="d"></div>';
   bar.innerHTML = '<button data-a="play">Pause</button><input type="range" min="0" max="1000" value="0">' +
-                  '<select title="Speed"><option value="10">Slow</option><option value="5" selected>Normal</option><option value="2">Fast</option></select>' +
+                  '<select title="Speed"><option value="10">Slow</option><option value="5" selected>Normal</option><option value="2">Fast</option><option value="1">Faster</option></select>' +
                   `<button data-a="pics">${picsOn() ? 'Hide pictures' : 'Show pictures'}</button>` +
                   `<button data-a="tracks" data-tracks>${tracksOn() ? 'Hide tracks' : 'Show tracks'}</button><button data-a="close">Close</button>`;
   L.DomEvent.disableClickPropagation(bar); L.DomEvent.disableScrollPropagation(bar);
@@ -1133,7 +1133,7 @@ const replay = (() => {
   function frame(ts) {
     if (!playing) return;
     const dt = last ? Math.min(ts - last, 100) : 0; last = ts;      // no leap after the tab was in the background
-    if (ts < holdUntil) { requestAnimationFrame(frame); return; }               // a radar image is on screen
+    if (ts < holdUntil && picsOn()) { requestAnimationFrame(frame); return; }     // a radar image is on screen; hiding the pictures ends the stop
     const before = now;
     now += dt * 86400 / Number(speed.value);                        // the speed is seconds per day
     const hit = events.find(e => e.t > before && e.t <= now && e.x.image);
