@@ -29,6 +29,10 @@ def load() -> dict:
             checks.setdefault(r['mmsi'], {})[r['time']] = r
     for r in json.loads((DATA / 'checks.json').read_text()):
         checks.setdefault(r['mmsi'], {})[r['time']] = r
+    for f in sorted((DATA / 'kola').glob('20*.json')):       # the Kola log looks for its ships in every picture (scripts/kola.py)
+        for v in json.loads(f.read_text())['lines']:
+            for r in v.get('looks') or []:
+                checks.setdefault(v['mmsi'], {}).setdefault(r['time'], r)
     for m, s in json.loads((DATA / 'verified.json').read_text()).items():
         for r in s['checks']:
             checks.setdefault(m, {})[r['time']] = {**checks.get(m, {}).get(r['time'], {}), **r}
